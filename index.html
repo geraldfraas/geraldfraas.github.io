@@ -7,11 +7,15 @@
 <title>Cameron's Toolkit - bill tools</title>
 <style>
 :root{--bg:#f3f4f6;--panel:#fff;--line:#d5d9e0;--fg:#1a2230;--muted:#5b6676;--accent:#1f4e8c}
-@media (prefers-color-scheme:dark){:root{--bg:#15181d;--panel:#1e232b;--line:#343b46;--fg:#e6e9ef;--muted:#99a3b3;--accent:#6ea2e8}}
+:root[data-theme="dark"]{--bg:#15181d;--panel:#1e232b;--line:#343b46;--fg:#e6e9ef;--muted:#99a3b3;--accent:#6ea2e8}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15181d;--panel:#1e232b;--line:#343b46;--fg:#e6e9ef;--muted:#99a3b3;--accent:#6ea2e8}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 main{max-width:640px;margin:0 auto;padding:40px 16px}
-h1{margin:0 0 8px;font-size:26px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px}
+h1{margin:0;font-size:26px}
+.theme-btn{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 12px;font:14px/1.2 inherit;cursor:pointer}
+.theme-btn:hover{border-color:var(--accent)}
 p{margin:0 0 16px}
 .muted{color:var(--muted);font-size:14px}
 ul{list-style:none;margin:24px 0;padding:0;display:grid;gap:12px}
@@ -24,7 +28,10 @@ a{color:var(--accent)}
 </head>
 <body>
 <main>
+<div class="top">
 <h1>Cameron's Toolkit</h1>
+<button id="theme" class="theme-btn" type="button" aria-label="Switch color theme">Night mode</button>
+</div>
 <p>Two free tools for working with legislative bill drafts. Both run entirely in your browser. Your PDFs stay on your computer and nothing is uploaded.</p>
 <ul>
 <li><a href="https://compare.cameronstoolkit.com/">Bill Compare</a>
@@ -35,5 +42,30 @@ a{color:var(--accent)}
 <p class="muted">Source code for both tools is public at <a href="https://github.com/geraldfraas">github.com</a>. Neither tool asks for personal information, accounts or downloads of software.</p>
 <img class="photo" src="cameron.JPG" alt="Cameron">
 </main>
+<script>
+(function(){
+  var root=document.documentElement,btn=document.getElementById("theme"),mq=window.matchMedia("(prefers-color-scheme: dark)");
+  function current(){
+    var t=root.getAttribute("data-theme");
+    if(t==="dark"||t==="light") return t;
+    return mq.matches?"dark":"light";
+  }
+  function sync(t){
+    btn.textContent=t==="dark"?"Day mode":"Night mode";
+    btn.setAttribute("aria-pressed",t==="dark"?"true":"false");
+  }
+  try{
+    var saved=localStorage.getItem("theme");
+    if(saved==="dark"||saved==="light") root.setAttribute("data-theme",saved);
+  }catch(e){}
+  sync(current());
+  btn.addEventListener("click",function(){
+    var next=current()==="dark"?"light":"dark";
+    root.setAttribute("data-theme",next);
+    try{localStorage.setItem("theme",next);}catch(e){}
+    sync(next);
+  });
+})();
+</script>
 </body>
 </html>

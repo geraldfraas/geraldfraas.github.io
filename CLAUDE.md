@@ -1,6 +1,6 @@
 # geraldfraas.github.io: notes for Claude
 
-Owner: Gerald Fraas. This repo is the landing page for his browser tools, served at https://cameronstoolkit.com/ by GitHub Pages (branch `main`; the domain is set by the `CNAME` file). It is a user site, so geraldfraas.github.io now redirects to the custom domain.
+This repo is the landing page for the owner's browser tools, served at https://cameronstoolkit.com/ by GitHub Pages (branch `main`; the domain is set by the `CNAME` file). It is a user site, so geraldfraas.github.io now redirects to the custom domain.
 
 - The owner wants his name kept off the pages (12/2): the heading and title read "Cameron's Toolkit". Do not add his name, or a "made by" line with it, back to any page.
 - `index.html`: one static page, ASCII only, no outside scripts or fonts. It describes both tools and links to https://compare.cameronstoolkit.com/ (repo BillCompare) and https://redline.cameronstoolkit.com/ (repo NE-Redliner).
