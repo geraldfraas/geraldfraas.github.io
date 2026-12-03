@@ -2,6 +2,7 @@
 
 Owner: Gerald Fraas. This repo is the landing page for his browser tools, served at https://cameronstoolkit.com/ by GitHub Pages (branch `main`; the domain is set by the `CNAME` file). It is a user site, so geraldfraas.github.io now redirects to the custom domain.
 
+- The owner wants his name kept off the pages (12/2): the heading and title read "Cameron's Toolkit". Do not add his name, or a "made by" line with it, back to any page.
 - `index.html`: one static page, ASCII only, no outside scripts or fonts. It describes both tools and links to https://compare.cameronstoolkit.com/ (repo BillCompare) and https://redline.cameronstoolkit.com/ (repo NE-Redliner).
 - `google37260fda5930d257.html`: Google Search Console verification file. Leave it.
 - Keep wording plain: both tools run in the browser, nothing is uploaded, no accounts and no software downloads. No claim of affiliation and no "not official" disclaimer (owner's decision).
