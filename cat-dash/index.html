@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Cat Dash</title>
+<style>
+  html, body { margin:0; height:100%; background:#2b2b2b; font-family:monospace; }
+  body { display:flex; align-items:center; justify-content:center; }
+  canvas { width:min(100vw, 900px); image-rendering:pixelated; touch-action:none; }
+</style>
+</head>
+<body>
+<canvas id="c" width="900" height="300"></canvas>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const W = cv.width, H = cv.height, GROUND = 250;
+const BG_SPEED = 0.45;   // scenery scroll speed relative to the game; lower = slower
+const AIR_HEIGHTS = [GROUND-18, GROUND-64, GROUND-100];   // low (duck), mid, high
+
+/* ====================== shared helpers ====================== */
+const R = (c,x,y,w,h) => { ctx.fillStyle=c; ctx.fillRect(Math.round(x),Math.round(y),w,h); };
+const fit = (rows,w) => rows.map(r => r.padEnd(w,'.').slice(0,w));
+const rot90 = rows => rows[0].split('').map((_,c) => rows.map(r => r[c]).reverse().join(''));
+function sprite(rows, pal, x, y, s) {
+  rows.forEach((r,j) => [...r].forEach((ch,i) => {
+    if (ch !== '.') R(pal[ch], x+i*s, y+j*s, s, s);
+  }));
+}
+function disc(cx, cy, r, col) {
+  cx = Math.round(cx); cy = Math.round(cy);
+  for (let y=-r; y<=r; y+=2) {
+    const hw = Math.floor(Math.sqrt(r*r - y*y)/2)*2;
+    R(col, cx-hw, cy+y, hw*2, 2);
+  }
+}
+
+/* ====================== pixel font ====================== */
+const FONT = {
+  A:["010","101","111","101","101"], C:["111","100","100","100","111"],
+  D:["110","101","101","101","110"], E:["111","100","110","100","111"],
+  G:["111","100","101","101","111"], H:["101","101","111","101","101"],
+  I:["111","010","010","010","111"], K:["101","101","110","101","101"],
+  L:["100","100","100","100","111"], M:["101","111","111","101","101"],
+  N:["101","111","111","111","101"], O:["111","101","101","101","111"],
+  P:["111","101","111","100","100"], R:["111","101","110","101","101"],
+  S:["111","100","111","001","111"], T:["111","010","010","010","010"],
+  U:["101","101","101","101","111"], V:["101","101","101","101","010"],
+  W:["101","101","111","111","101"],
+  "0":["111","101","101","101","111"], "1":["010","110","010","010","111"],
+  "2":["111","001","111","100","111"], "3":["111","001","111","001","111"],
+  "4":["101","101","111","001","001"], "5":["111","100","111","001","111"],
+  "6":["111","100","111","101","111"], "7":["111","001","001","010","010"],
+  "8":["111","101","111","101","111"], "9":["111","101","111","001","111"]
+};
+function ptext(str, x, y, s, col, align='left') {
+  const w = str.length*4*s - s;
+  let cx = Math.round(align === 'right' ? x-w : align === 'center' ? x-w/2 : x);
+  for (const ch of str) {
+    const g = FONT[ch];
+    if (g) g.forEach((row,j) => [...row].forEach((v,i) => {
+      if (v === '1') R(col, cx+i*s, y+j*s, s, s);
+    }));
+    cx += 4*s;
+  }
+}
+function plate(x, y, w, h) {
+  R(T.hud.border, x, y, w, h);
+  R(T.hud.fill, x+3, y+3, w-6, h-6);
+}
+
+/* ====================== cat ====================== */
+const CAT_PAL = { B:'#9a6a3a', D:'#4a2e16', L:'#e3c498', K:'#2a1a12', G:'#7ccf3a', P:'#e89aa0' };
+const CAT_TOP = [
+  "...........B..B.",
+  "..........BBDDBB",
+  "DBDBDBD..BBBGBBK",
+  ".DBDBDBDBDBBLLLP",
+  "DBDBDBDBDBDBBLL.",
+  "BDBDBDBDBDBBLL..",
+  "DBDBDBDBDBBLLL..",
+  ".BDBDBDBDBDBDB..",
+  "..DBDBDBDBDBD..."
+];
+const CAT_TAIL = [ ".DBB...", ".BD....", ".BD....", ".BBDB..", "..BBDBB" ];
+const CAT_LEGS = [
+  [ "..BB.BB..BB.BB..", "..LL.LL..LL.LL.." ],
+  [ "..BB..BB.BB..BB.", "..LL..LL.LL..LL." ]
+];
+function drawPlayer(p, t) {
+  const S = 3, TW = 7, ducking = p.duck && p.onGround;
+  const frame = (p.onGround && Math.floor(t/6) % 2) ? 1 : 0;
+  const rows = CAT_TOP.concat(CAT_LEGS[frame])
+    .map((r,i) => (CAT_TAIL[i] || ".".repeat(TW)) + r);
+  ctx.save();
+  ctx.translate(p.x - TW*S, p.y);
+  if (ducking) ctx.scale(1.15, 0.65);
+  sprite(rows, CAT_PAL, 0, -rows.length*S, S);
+  ctx.restore();
+}
+
+/* ====================== shared flying sprites ====================== */
+const PIGEON = [
+  [
+    ".......gg.....",
+    "......ggg.....",
+    "..NN.ggggg....",
+    ".ENNGGGGGGg...",
+    "OONNGGGGGGGG..",
+    "..GGGGGGGGGGgg",
+    "...WWGGGGGGg..",
+    ".....OO.OO....",
+    ".............."
+  ],
+  [
+    "..............",
+    "..............",
+    "..NN.GGGGG....",
+    ".ENNGGGGGGG...",
+    "OONNGGGGGGGG..",
+    "..GGGGGGGGGGgg",
+    "...WWgggggggg.",
+    ".....ggggg....",
+    "......gg......"
+  ]
+];
+
+/* #####################################################################
+   THEME 1: UNICAMERAL CHAMBER
+   ##################################################################### */
+const HUD_CHAMBER = { fill:'#f4ecd0', border:'#4a2e1a', ink:'#2b2b2b', accent:'#8e1b1b' };
+
+function signBoard(o, text, s, bw, bh) {
+  const x = o.x, y = o.y - o.h;
+  R('#5e3a18', x + Math.round(bw/2) - 3, y + bh, 7, 14);
+  R('#5e3a18', x, y, bw, bh);
+  R('#f4ecd0', x+3, y+3, bw-6, bh-6);
+  const tw = text.length*4*s - s;
+  ptext(text, x + Math.round((bw-tw)/2), y + Math.round((bh-5*s)/2), s, '#b71c1c');
+}
+
+const SEN_PAL = { H:'#c4c4c4', S:'#e8b890', E:'#222222', W:'#f4f4f4', R:'#c62828', K:'#1c1c1c', B:'#111111' };
+const SEN_TOP = [
+  "...HHHHHH...",
+  "..HHHHHHHH..",
+  "..HSSSSSSH..",
+  "..SSESSESS..",
+  "..SSSSSSSS..",
+  "...SSSSSS...",
+  "....SWWS....",
+  "..RRRWWRRR..",
+  ".RRRRWWRRRR.",
+  ".RRRRRRRRRR.",
+  "RRRRRRRRRRRR",
+  "RRRRRRRRRRRR",
+  "SS.RRRRRR.SS",
+  "..KKKKKKKK..",
+  "..KKKKKKKK.."
+];
+const SEN = [
+  fit(SEN_TOP.concat([
+    "..KKK..KKK..","..KKK..KKK..","..KKK..KKK..","..KKK..KKK..",".BBBB..BBBB."
+  ]),12),
+  fit(SEN_TOP.concat([
+    "...KK..KK...","...KK..KK...","...KK..KK...","...KK..KK...","..BBB..BBB.."
+  ]),12)
+];
+
+const PAGE_PAL = { H:'#5a3a22', S:'#e8b890', E:'#222222', W:'#ffffff', V:'#1a1a1a', G:'#3a3a3a', K:'#2b2b3a', B:'#111111' };
+const PAGE = fit([
+  "...HHHH...",
+  "..HSSSSH..",
+  "..SESSES..",
+  "..SSSSSS..",
+  "...SSSS...",
+  "..WWWWWW..",
+  ".WWVVVVWW.",
+  ".WGVVVVGW.",
+  "SWGVVVVGWS",
+  "..GVVVVG..",
+  "..KKKKKK..",
+  "..KK..KK..",
+  "..KK..KK..",
+  ".BBB..BBB."
+],10);
+const drawPageAt = (x, base) => sprite(PAGE, PAGE_PAL, x, base - 42, 3);
+
+const BOOK_COL = ['#7b1e1e','#1f3a6b','#2f5d3a','#5a3a22'];
+const BOOK_W   = [40,36,42,34];
+const BOOK_DX  = [0,3,-1,2];
+function drawBooks(o, n) {
+  for (let i=0;i<n;i++) {
+    const w = BOOK_W[i%4], x = o.x + 1 + BOOK_DX[i%4], y = o.y - 10*(i+1);
+    R(BOOK_COL[i%4], x, y, w, 10);
+    R('#f1e8d0', x+5, y+2, w-6, 6);
+    R('#d4af37', x+2, y+3, 2, 4);
+  }
+}
+function paperStack(x, base, w, h) {
+  R('#f7f7f7', x, base-h, w, h);
+  for (let y = base-h+6; y < base; y += 6) R('#d5d8dc', x, y, w, 2);
+  R('#9aa0a6', x+w-2, base-h, 2, h);
+  R('#9aa0a6', x, base-2, w, 2);
+}
+
+const PLANE_PAL = { W:'#ffffff', g:'#c9ccd1', k:'#8e949b' };
+const PLANE = fit([
+  "........WWWW....",
+  "......WWWWWWWW..",
+  "....WWWWWWWWWWWg",
+  "WWWWWWWWWWgggggg",
+  ".kkgggggggg.....",
+  "...kkkkgg.......",
+  "......kk........"
+],16);
+
+const DRONE_PAL = { K:'#2b2b2b', G:'#555555', L:'#9a9a9a', R:'#d32f2f', B:'#4a90d9' };
+const DRONE_BODY = [
+  "..G....KKKK....G..",
+  "..GGGGKKKKKKGGGG..",
+  "......KKRRKK......",
+  ".......KBBK.......",
+  "......GG..GG......"
+];
+const DRONE = [
+  fit(["LLLLL.......LLLLL."].concat(DRONE_BODY),18),
+  fit([".LLLLL.....LLLLL.."].concat(DRONE_BODY),18)
+];
+
+const GAVEL_PAL = { D:'#6b3f1d', d:'#3f2410', h:'#b07a3c', g:'#d4af37' };
+const GAVEL0 = fit([
+  "dDDDDDDDDd",
+  "dDDDDDDDDd",
+  "dDDDDDDDDd",
+  "dDDDDDDDDd",
+  "...gggg...",
+  "....hh....",
+  "....hh....",
+  "....hh....",
+  "....hh....",
+  "....hh...."
+],10);
+const GAVEL = [GAVEL0, rot90(GAVEL0), rot90(rot90(GAVEL0)), rot90(rot90(rot90(GAVEL0)))];
+
+const OBST_CHAMBER = {
+  cloture:   { w:66, h:40, draw:o => signBoard(o,'CLOTURE',2,66,26),
+               boxes:o => [{ x:o.x+3, y:o.y-o.h+3, w:o.w-6, h:o.h-3 }] },
+  senator:   { w:36, h:60,
+               draw:(o,s) => sprite(SEN[Math.floor(s.t/8) % 2], SEN_PAL, o.x, o.y-60, 3),
+               boxes:o => [{ x:o.x+6, y:o.y-o.h+4, w:o.w-12, h:o.h-4 }] },
+  books:     { w:44, h:40, draw:o => drawBooks(o,4),
+               boxes:o => [{ x:o.x+3, y:o.y-o.h+4, w:o.w-6, h:o.h-4 }] },
+  papers:    { w:72, h:32,
+               draw:o => { paperStack(o.x, o.y, 34, 26); paperStack(o.x+38, o.y, 34, 32); },
+               boxes:o => [ { x:o.x+2, y:o.y-24, w:30, h:24 }, { x:o.x+40, y:o.y-30, w:30, h:30 } ] },
+  page:      { w:30, h:42, draw:o => drawPageAt(o.x, o.y),
+               boxes:o => [{ x:o.x+5, y:o.y-o.h+4, w:o.w-10, h:o.h-4 }] },
+  pages2:    { w:66, h:42, draw:o => { drawPageAt(o.x, o.y); drawPageAt(o.x+36, o.y); },
+               boxes:o => [ { x:o.x+5, y:o.y-38, w:20, h:38 }, { x:o.x+41, y:o.y-38, w:20, h:38 } ] },
+  pagebooks: { w:44, h:72,
+               draw:o => { drawBooks(o,3); drawPageAt(o.x+7, o.y-30); },
+               boxes:o => [ { x:o.x+3, y:o.y-27, w:o.w-6, h:27 }, { x:o.x+12, y:o.y-68, w:20, h:38 } ] },
+  plane:     { w:48, h:21,
+               draw:(o,s) => sprite(PLANE, PLANE_PAL, o.x, o.y-21 + Math.round(Math.sin(s.t/12)*3), 3),
+               boxes:o => [{ x:o.x+4, y:o.y-o.h+3, w:o.w-8, h:o.h-6 }] },
+  drone:     { w:54, h:18,
+               draw:(o,s) => sprite(DRONE[Math.floor(s.t/3) % 2], DRONE_PAL, o.x, o.y-18 + Math.round(Math.sin(s.t/9)*2), 3),
+               boxes:o => [{ x:o.x+4, y:o.y-o.h+2, w:o.w-8, h:o.h-3 }] },
+  gavel:     { w:30, h:30,
+               draw:(o,s) => sprite(GAVEL[Math.floor(s.t/6) % 4], GAVEL_PAL, o.x, o.y-30, 3),
+               boxes:o => [{ x:o.x+4, y:o.y-o.h+4, w:o.w-8, h:o.h-8 }] }
+};
+const SPAWN_CHAMBER = [
+  { id:'cloture',   min:0,   n:2 },
+  { id:'books',     min:0,   n:1 },
+  { id:'papers',    min:0,   n:1 },
+  { id:'page',      min:0,   n:1 },
+  { id:'pages2',    min:100, n:1 },
+  { id:'senator',   min:150, n:1 },
+  { id:'pagebooks', min:250, n:1 }
+];
+const AIR_CHAMBER = [
+  { id:'plane', min:250 },
+  { id:'drone', min:350 },
+  { id:'gavel', min:450 }
+];
+
+/* chamber background */
+const BACK_FLOOR = 150;
+const DESK_BASE  = 205;
+
+function carpet(y0, y1, off) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, y0, W, y1-y0); ctx.clip();
+  R('#cbb98f', 0, y0, W, y1-y0);
+  const p = 28, shift = off % p;
+  for (let row=0; row*p < y1-y0+p; row++) {
+    const cy = y0 + row*p + 14;
+    for (let x=-p; x<W+2*p; x+=p) {
+      const cx = x + (row%2)*14 - shift;
+      [4,12,20,12,4].forEach((w,k) => R('#b9a578', cx - w/2, cy + (k-2)*4 - 2, w, 4));
+    }
+  }
+  ctx.restore();
+}
+function colTan(x, top, bottom, w) {
+  R('#e3d8b8', x, top, w, bottom-top);
+  R('#f2ead0', x+3, top, 3, bottom-top);
+  R('#cfc29c', x+w-8, top, 8, bottom-top);
+  R('#d6caa6', x+Math.round(w/2), top, 2, bottom-top);
+}
+function colMarble(x, top, bottom, w) {
+  R('#2b3834', x, top, w, bottom-top);
+  R('#46594f', x+3, top, 3, bottom-top);
+  R('#1c2522', x+w-8, top, 8, bottom-top);
+  R('#3a4a43', x+Math.round(w/2), top, 2, bottom-top);
+}
+function pillar(x, top, bottom, w, marble) {
+  (marble ? colMarble : colTan)(x, top, bottom, w);
+  R('#d8cfb2', x-4, top, w+8, 8);
+  R('#b9ad88', x-4, top+8, w+8, 3);
+  R('#d8cfb2', x-4, bottom-8, w+8, 8);
+  R('#b9ad88', x-4, bottom-8, w+8, 3);
+}
+const TONE_LOW = { top:'#c9975a', topHi:'#e0b27a', edge:'#a87a42', panel:'#5a3a22',
+                   inset:'#4a2e1a', insetHi:'#6a4630', seam:'#3a2214' };
+const TONE_UP  = { top:'#b8874f', topHi:'#cf9f66', edge:'#96693a', panel:'#47301d',
+                   inset:'#3a2616', insetHi:'#563a26', seam:'#2e1c10' };
+function chairSide(x, topY, ch) {
+  const rows = Math.floor(ch/4);
+  for (let i=0; i<rows; i++) {
+    const lean = Math.round((rows-i)*0.5);
+    R('#4a2c1c', x - lean, topY - ch + i*4, 12, 4);
+    R('#6b4430', x - lean + 1, topY - ch + i*4, 3, 4);
+  }
+  R('#4a2c1c', x - Math.round(rows*0.5) + 1, topY - ch - 2, 10, 2);
+  R('#3a2214', x + 8, topY - 7, 20, 3);
+}
+function deskUnit(x, base, w, panelH, topH, tone) {
+  const top = base - panelH;
+  R(tone.top, x, top-topH, w, topH);
+  R(tone.topHi, x, top-topH, w, 2);
+  R(tone.edge, x, top, w, 2);
+  R(tone.panel, x, top+2, w, panelH-2);
+  R(tone.seam, x, top+2, 8, panelH-2);
+  R(tone.inset, x+14, top+6, w-22, panelH-10);
+  R(tone.insetHi, x+14, top+6, w-22, 2);
+  R('#2e2010', x, base-2, w, 2);
+}
+function deskItems(x, topY, full) {
+  if (full) {
+    R('#2a2a2a', x+22, topY-16, 2, 16);
+    R('#2a2a2a', x+20, topY-18, 6, 3);
+    R('#2a2a2a', x+45, topY-4, 2, 4);
+    R('#111111', x+36, topY-12, 20, 8);
+    R('#ffffff', x+38, topY-10, 16, 1);
+    R('#ffffff', x+40, topY-7, 12, 1);
+    R('#888888', x+62, topY-14, 1, 14);
+    R('#b22222', x+63, topY-14, 6, 2);
+    R('#ffffff', x+63, topY-12, 6, 2);
+    R('#2a4a9a', x+63, topY-10, 3, 2);
+  } else {
+    R('#2a2a2a', x+14, topY-10, 2, 10);
+    R('#2a2a2a', x+12, topY-12, 6, 3);
+    R('#111111', x+24, topY-8, 14, 6);
+    R('#ffffff', x+26, topY-6, 10, 1);
+    R('#ffffff', x+28, topY-4, 6, 1);
+  }
+}
+function drawDeskBank(base, panelH, topH, chairH, pitch, deskW, off, tone, full) {
+  const top = base - panelH, topY = top - topH;
+  const co = off % pitch;
+  for (let i=-1; i<W/pitch+2; i++) chairSide(i*pitch - co + 8, topY, chairH);
+  for (let i=-1; i<W/pitch+2; i++) {
+    const x = i*pitch - co;
+    deskUnit(x, base, deskW, panelH, topH, tone);
+    deskItems(x, topY, full);
+  }
+}
+function drawChamber(s) {
+  const t = s.t, sp = s.speed * BG_SPEED;
+
+  R('#d6c7a0', 0, 0, W, BACK_FLOOR);
+  const wo = (t*sp*0.2) % 80;
+  for (let row=0; row<5; row++) {
+    const y = 62 + row*18;
+    R('#c3b389', 0, y+16, W, 2);
+    for (let x = -80 + (row%2)*40; x < W+80; x += 80) R('#c3b389', x - wo, y, 2, 16);
+  }
+
+  R('#4a2e1a', 0, 0, W, 26);
+  const co = (t*sp*0.1) % 90;
+  for (let x=-90; x<W+90; x+=90) {
+    R('#6b4426', x-co, 0, 12, 26);
+    R('#c9a24a', x-co+4, 6, 4, 4);
+    R('#c9a24a', x-co+4, 16, 4, 4);
+  }
+  R('#c9a24a', 0, 26, W, 3);
+
+  R('#e2d6b4', 0, 29, W, 29);
+  const bo = (t*sp*0.08) % 60;
+  for (let x=-60; x<W+60; x+=60) {
+    R('#cfc09a', x - bo + 6, 34, 48, 18);
+    R('#b8a880', x - bo + 6, 34, 48, 2);
+  }
+  R('#a89a74', 0, 58, W, 4);
+
+  const po = (t*sp*0.2) % 240;
+  for (let j=-1; j<W/240+2; j++) {
+    const ax = j*240 + 36 - po;
+    R('#b9a97f', ax, 76, 48, 74);
+    R('#b9a97f', ax+8, 70, 32, 6);
+    R('#7a4a2a', ax+8, 84, 32, 66);
+    R('#5e3a1c', ax+22, 84, 2, 66);
+    R('#5e3a1c', ax+8, 110, 32, 2);
+  }
+  for (let k=-1; k<W/120+2; k++) {
+    pillar(k*120 - po, 62, BACK_FLOOR, 24, ((k%2)+2)%2 === 1);
+  }
+
+  carpet(BACK_FLOOR, DESK_BASE, t*sp*0.4);
+  carpet(DESK_BASE, H, t*sp);
+
+  drawDeskBank(160, 24, 6, 20, 84, 56, t*sp*0.22, TONE_UP, false);
+  drawDeskBank(DESK_BASE, 30, 8, 26, 110, 76, t*sp*0.35, TONE_LOW, true);
+
+  const no = (t*sp*0.6) % 720;
+  for (let k=-1; k<W/360+3; k++) {
+    pillar(k*360 - no + 40, 26, DESK_BASE, 36, ((k%2)+2)%2 === 0);
+  }
+}
+
+/* #####################################################################
+   THEME 2: OMAHA STREETS
+   ##################################################################### */
+const HUD_OMAHA = { fill:'#f4ecd0', border:'#1c2a44', ink:'#1c2a44', accent:'#1e66d0' };
+
+const LADY_UPPER = [
+  "..HHHHHH..",
+  ".HHHHHHHH.",
+  ".HSSSSSSH.",
+  ".SSESSESS.",
+  ".SSSSSSSS.",
+  "..SSSSSS..",
+  "...SSSS...",
+  "..CCCCCC..",
+  ".CCCCCCCC.",
+  ".CCCCCCCC.",
+  "SCCCCCCCCS",
+  ".CCCCCCCC.",
+  ".CCCCCCCC.",
+  "..CCCCCC.."
+];
+const LADY_LEGS_A = ["..LL..LL..","..LL..LL..","..LL..LL..","..LL..LL..","..LL..LL..",".BBB..BBB."];
+const LADY_LEGS_B = ["...LL.LL..","...LL.LL..","...LL.LL..","...LL.LL..","...LL.LL..","..BBB.BBB."];
+const LADY_FRAMES = [ LADY_UPPER.concat(LADY_LEGS_A), LADY_UPPER.concat(LADY_LEGS_B) ];
+const ladyPal = (coat, hair, skin) => ({ H:hair, S:skin, E:'#222222', C:coat, L:'#2b2b3a', B:'#222222' });
+const LADY_PAL_A = ladyPal('#7b4fa0', '#5a3a22', '#e8b890');
+const LADY_PAL_B = ladyPal('#2a8a8a', '#c8c8c8', '#a0663f');
+
+const SUIT_PAL = { H:'#141414', S:'#7a4a2c', E:'#111111', C:'#2e3a52', W:'#f4f4f4', T:'#8e1b1b', Z:'#6b4423', B:'#111111' };
+const SUIT_TOP = [
+  "...HHHHHH...",
+  "..HSSSSSSH..",
+  "..SSESSESS..",
+  "..SSSSSSSS..",
+  "...SSSSSS...",
+  "....SWWS....",
+  "..CCCWWCCC..",
+  ".CCCCWTCCCC.",
+  ".CCCCCTCCCC.",
+  ".CCCCCTCCCC.",
+  "CCCCCCCCCCCC",
+  "CCCCCCCCCCCC",
+  "SS.CCCCCC.SS",
+  "..CCCCCCCCZZ",
+  "..CCCCCCCCZZ"
+];
+const SUIT = [
+  fit(SUIT_TOP.concat([
+    "..CCC..CCCZZ","..CCC..CCC..","..CCC..CCC..","..CCC..CCC..",".BBBB..BBBB."
+  ]),12),
+  fit(SUIT_TOP.concat([
+    "...CC..CC.ZZ","...CC..CC...","...CC..CC...","...CC..CC...","..BBB..BBB.."
+  ]),12)
+];
+
+function drawDotSign(o) {
+  const x = o.x, y = o.y - o.h;
+  R('#777777', x+18, y+32, 4, 14);
+  R('#8a9096', x, y, 40, 32);
+  R('#ffffff', x+2, y+2, 36, 28);
+  disc(x+20, y+16, 11, '#1e66d0');
+}
+const HYDRANT_PAL = { R:'#d32f2f', r:'#8e1b1b', h:'#ef6a6a' };
+const HYDRANT = [
+  "...RR...",
+  "..RRRR..",
+  ".RRRRRR.",
+  "..RhRR..",
+  "RRRRRRRR",
+  "RRRRRRRR",
+  "..RhRR..",
+  "..RRRR..",
+  ".RRRRRR.",
+  "rrrrrrrr"
+];
+function drawBarricade(o) {
+  const x = o.x, y = o.y;
+  R('#555555', x+6, y-36, 4, 36);
+  R('#555555', x+o.w-10, y-36, 4, 36);
+  [-36, -22].forEach(dy => {
+    R('#f2f2f2', x, y+dy, o.w, 12);
+    for (let i=0; i<o.w; i+=12) R('#f07a1a', x+i, y+dy, 6, 12);
+    R('#c9c9c9', x, y+dy+10, o.w, 2);
+  });
+  R('#444444', x+o.w/2-3, y-44, 6, 8);
+  R('#ffb000', x+o.w/2-4, y-48, 8, 6);
+}
+function drawSinkhole(o) {
+  const x = o.x, w = o.w;
+  for (let y=GROUND, k=0; y<H; y+=4, k++) {
+    const inset = Math.round(k*1.6) + (k*7 % 3);
+    const h = Math.min(4, H-y);
+    R('#4a2e1a', x+inset-4, y, 4, h);
+    R('#0d0907', x+inset, y, w-2*inset, h);
+    R('#33200f', x+w-inset, y, 4, h);
+  }
+  R('#a24a36', x-8, GROUND-4, 10, 6);
+  R('#6e3022', x-8, GROUND, 10, 2);
+  R('#a24a36', x+w-2, GROUND-2, 10, 6);
+  R('#8a3d2b', x+w+4, GROUND-6, 6, 4);
+  R('#1c1411', x+w/2-10, GROUND+30, 20, 4);
+  R('#f07a1a', x-24, GROUND-14, 8, 14);
+  R('#ffffff', x-24, GROUND-9, 8, 3);
+  R('#f07a1a', x-27, GROUND-2, 14, 2);
+}
+function drawTire(o, s) {
+  const cx = o.x + 18, cy = o.y - 18;
+  disc(cx, cy, 18, '#161616');
+  disc(cx, cy, 11, '#4a4a4a');
+  disc(cx, cy, 6, '#9a9a9a');
+  disc(cx, cy, 2, '#2a2a2a');
+  for (let k=0; k<4; k++) {
+    const a = s.t*0.25 + k*Math.PI/2;
+    R('#3c3c3c', cx + Math.cos(a)*14 - 2, cy + Math.sin(a)*14 - 2, 4, 4);
+    R('#6a6a6a', cx + Math.cos(a)*8 - 1, cy + Math.sin(a)*8 - 1, 2, 2);
+  }
+}
+function tickTire(o) {
+  o.vy += 0.6; o.y += o.vy;
+  if (o.y >= GROUND) { o.y = GROUND; o.vy = -9.5; }
+}
+
+const PIGEON_PAL = { G:'#8a8f98', g:'#6b7079', W:'#c9ced6', N:'#3f7f8f', O:'#f09a3a', E:'#111111' };
+const BALL_PAL = { w:'#f8f8f8', r:'#c62828' };
+const BALL = [
+  [
+    "..wwww..",
+    ".wrwwrw.",
+    "wwrwwrww",
+    "wrwwwwrw",
+    "wrwwwwrw",
+    "wwrwwrww",
+    ".wrwwrw.",
+    "..wwww.."
+  ],
+  [
+    "..wwww..",
+    ".wwrrww.",
+    "wwrwwrww",
+    "wwrwwrww",
+    "wwrwwrww",
+    "wwrwwrww",
+    ".wwrrww.",
+    "..wwww.."
+  ]
+];
+
+const lady = pal => ({
+  w:30, h:60,
+  draw:(o,s) => sprite(LADY_FRAMES[Math.floor(s.t/8) % 2], pal, o.x, o.y-60, 3),
+  boxes:o => [{ x:o.x+4, y:o.y-o.h+4, w:o.w-8, h:o.h-4 }]
+});
+const OBST_OMAHA = {
+  ladyA:     lady(LADY_PAL_A),
+  ladyB:     lady(LADY_PAL_B),
+  suit:      { w:36, h:60,
+               draw:(o,s) => sprite(SUIT[Math.floor(s.t/8) % 2], SUIT_PAL, o.x, o.y-60, 3),
+               boxes:o => [{ x:o.x+6, y:o.y-o.h+4, w:o.w-12, h:o.h-4 }] },
+  dot:       { w:40, h:46, draw:drawDotSign,
+               boxes:o => [{ x:o.x+3, y:o.y-o.h+3, w:o.w-6, h:o.h-3 }] },
+  hydrant:   { w:24, h:30,
+               draw:o => sprite(HYDRANT, HYDRANT_PAL, o.x, o.y-30, 3),
+               boxes:o => [{ x:o.x+3, y:o.y-o.h+3, w:o.w-6, h:o.h-3 }] },
+  barricade: { w:66, h:48, draw:drawBarricade,
+               boxes:o => [{ x:o.x+3, y:o.y-o.h+8, w:o.w-6, h:o.h-8 }] },
+  sinkhole:  { w:84, h:50, draw:drawSinkhole,
+               boxes:o => [{ x:o.x+14, y:GROUND-4, w:o.w-28, h:20 }] },
+  tire:      { w:36, h:36, spd:1.15, tick:tickTire, draw:drawTire,
+               boxes:o => [{ x:o.x+5, y:o.y-o.h+5, w:o.w-10, h:o.h-10 }] },
+  pigeon:    { w:42, h:27,
+               draw:(o,s) => sprite(PIGEON[Math.floor(s.t/6) % 2], PIGEON_PAL, o.x, o.y-27, 3),
+               boxes:o => [{ x:o.x+6, y:o.y-o.h+6, w:o.w-12, h:o.h-12 }] },
+  baseball:  { w:24, h:24, spd:1.35,
+               draw:(o,s) => {
+                 R('#e6e6e6', o.x+26, o.y-20, 14, 2);
+                 R('#e6e6e6', o.x+30, o.y-12, 18, 2);
+                 R('#e6e6e6', o.x+26, o.y-5, 10, 2);
+                 sprite(BALL[Math.floor(s.t/4) % 2], BALL_PAL, o.x, o.y-24, 3);
+               },
+               boxes:o => [{ x:o.x+3, y:o.y-o.h+3, w:o.w-6, h:o.h-6 }] }
+};
+const SPAWN_OMAHA = [
+  { id:'ladyA',     min:0,   n:1 },
+  { id:'ladyB',     min:0,   n:1 },
+  { id:'suit',      min:50,  n:1 },
+  { id:'dot',       min:0,   n:2 },
+  { id:'sinkhole',  min:0,   n:2 },
+  { id:'hydrant',   min:0,   n:1 },
+  { id:'barricade', min:100, n:1 },
+  { id:'tire',      min:100, n:1 }
+];
+const AIR_OMAHA = [
+  { id:'pigeon',   min:150 },
+  { id:'baseball', min:250 }
+];
+
+const SKYLINE = [
+  { x:10,  w:44, h:70,  c:'#b3c4d4' },
+  { x:70,  w:30, h:118, c:'#c3d2de', spire:14 },
+  { x:118, w:56, h:84,  c:'#a9bdd0' },
+  { x:190, w:40, h:104, c:'#b8c8d8' },
+  { x:248, w:26, h:132, c:'#c7d5e0', spire:18 },
+  { x:292, w:62, h:76,  c:'#a9bdd0' },
+  { x:372, w:36, h:96,  c:'#b3c4d4' },
+  { x:426, w:48, h:124, c:'#bccbda' },
+  { x:492, w:30, h:88,  c:'#a9bdd0' },
+  { x:540, w:52, h:108, c:'#b8c8d8' }
+];
+const SKY_PERIOD = 620, SKY_BASE = 170;
+const BUILD = [
+  { x:0,   w:190, top:96,  c:'#9c4a34', aw:'#2f6b4a' },
+  { x:190, w:150, top:78,  c:'#8a3f2c', aw:'#8e1b1b' },
+  { x:340, w:210, top:104, c:'#a85a3c', aw:'#1f4a7a' },
+  { x:550, w:170, top:86,  c:'#94452f', aw:'#2f6b4a' }
+];
+const BUILD_PERIOD = 720, SIDEWALK = 224;
+
+function drawSkyline(off) {
+  for (let k=0; k<3; k++) {
+    SKYLINE.forEach(b => {
+      const x = b.x + k*SKY_PERIOD - off;
+      if (x > W || x + b.w < 0) return;
+      R(b.c, x, SKY_BASE - b.h, b.w, b.h);
+      if (b.spire) R(b.c, x + b.w/2 - 1, SKY_BASE - b.h - b.spire, 2, b.spire);
+      for (let yy = SKY_BASE - b.h + 6; yy < SKY_BASE - 20; yy += 10)
+        for (let xx = x + 4; xx < x + b.w - 4; xx += 8) R('#d3dee9', xx, yy, 3, 3);
+    });
+  }
+}
+function drawBuilding(b, ox) {
+  const x = b.x + ox, w = b.w, top = b.top;
+  if (x > W || x + w < 0) return;
+  R(b.c, x, top, w, SIDEWALK - top);
+  for (let y = top + 6; y < SIDEWALK; y += 8) R('#7a3626', x, y, w, 1);
+  R('#d9c7a0', x-3, top-6, w+6, 8);
+  R('#b9a67e', x-3, top+2, w+6, 2);
+  const n = Math.floor((w-16)/30);
+  for (let fy = top + 16; fy + 30 < 166; fy += 36) {
+    for (let i=0; i<n; i++) {
+      const wx = x + 10 + i*30;
+      R('#d9c7a0', wx-1, fy+1, 16, 2);
+      R('#2c3a4a', wx+2, fy+2, 10, 4);
+      R('#2c3a4a', wx, fy+6, 14, 22);
+      R('#4a6078', wx+2, fy+8, 4, 12);
+      R('#d9c7a0', wx-2, fy+28, 18, 3);
+    }
+  }
+  R(b.aw, x+4, 168, w-8, 12);
+  for (let xx = x+4; xx < x+w-12; xx += 12) R('#f0f0f0', xx, 168, 6, 12);
+  for (let xx = x+4; xx < x+w-10; xx += 6) R(((xx-x)/6|0)%2 ? b.aw : '#f0f0f0', xx, 180, 6, 3);
+  R('#243040', x+8, 184, w-16, SIDEWALK-184);
+  for (let gx = x+8; gx < x+w-16; gx += 40) R('#3a2a1a', gx, 184, 2, SIDEWALK-184);
+  R('#5a3a22', x + w/2 - 10, 190, 20, SIDEWALK-190);
+  R('#f2d68a', x + 16, 192, 10, 8);
+  R('#f2d68a', x + w - 28, 192, 10, 8);
+}
+function lampPost(x) {
+  R('#1b1b1b', x, 150, 4, 84);
+  R('#1b1b1b', x-3, 228, 10, 8);
+  R('#1b1b1b', x-6, 134, 16, 4);
+  R('#f7ecb0', x-5, 138, 14, 12);
+  R('#1b1b1b', x-5, 150, 14, 3);
+}
+function drawStreet(s) {
+  const t = s.t, sp = s.speed * BG_SPEED;
+  const g = ctx.createLinearGradient(0,0,0,SKY_BASE);
+  g.addColorStop(0,'#8ec9f0'); g.addColorStop(1,'#dff0fa');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  drawSkyline((t*sp*0.05) % SKY_PERIOD);
+  const bo = (t*sp*0.25) % BUILD_PERIOD;
+  for (let k=0; k<3; k++) BUILD.forEach(b => drawBuilding(b, k*BUILD_PERIOD - bo));
+  R('#c4c0b4', 0, SIDEWALK, W, 14);
+  const so = (t*sp*0.5) % 48;
+  for (let x=-48; x<W+48; x+=48) R('#a9a598', x - so, SIDEWALK, 2, 14);
+  R('#9a968c', 0, SIDEWALK+14, W, 12);
+  R('#b4b0a4', 0, SIDEWALK+14, W, 2);
+  const lo = (t*sp*0.5) % 330;
+  for (let x=-330; x<W+330; x+=330) lampPost(x + 120 - lo);
+}
+function drawStreetGround(s) {
+  const off = s.t * s.speed;
+  R('#6e3022', 0, GROUND, W, 12);
+  for (let r=0; r<2; r++) {
+    const y = GROUND + r*6, shift = (r%2)*8;
+    for (let x=-16; x<W+16; x+=16) {
+      const bx = x + shift - (off % 16);
+      R('#a24a36', bx, y, 15, 5);
+      R('#b85a42', bx, y, 15, 1);
+    }
+  }
+  R('#8c7b66', 0, GROUND+12, W, 14);
+  const go = off % 72;
+  for (let x=-72; x<W+72; x+=24) {
+    const idx = Math.round(x/24), j = ((idx%3)+3)%3;
+    R('#a89880', x - go + j*7, GROUND+14 + (j%2)*6, 6, 4);
+  }
+  R('#5a3a22', 0, GROUND+26, W, H-GROUND-26);
+  const so = off % 120;
+  for (let x=-120; x<W+120; x+=40) {
+    const idx = Math.round(x/40), j = ((idx%3)+3)%3;
+    R('#442a16', x - so + j*9, GROUND+32 + j*6, 8, 4);
+  }
+}
+
+/* #####################################################################
+   THEME 3: CORNFIELD
+   ##################################################################### */
+const HUD_CORN = { fill:'#f6efc8', border:'#5a3a22', ink:'#3a2a14', accent:'#b22222' };
+
+const SC_PAL = { T:'#5a3a22', F:'#e8b890', E:'#222222', R:'#b03030', B:'#2f4f8f', Y:'#e0c060', P:'#6b4a2a' };
+const SCARECROW = [
+  "....TTTTTT....",
+  "..TTTTTTTTTT..",
+  "....FFFFFF....",
+  "....FEFFEF....",
+  "....FFFFFF....",
+  "YYRRRRRRRRRRYY",
+  "YYYRRRRRRRRYYY",
+  "..YRRRRRRRRY..",
+  "....RRRRRR....",
+  "....RRRRRR....",
+  "....BBBBBB....",
+  "....BBBBBB....",
+  "......PP......",
+  "......PP......",
+  "......PP......",
+  "......PP......",
+  "......PP......",
+  "......PP......",
+  "......PP......",
+  "......PP......"
+];
+const CROW_PAL = { G:'#2a2a30', g:'#16161a', W:'#44444c', N:'#2a2a30', O:'#e0a030', E:'#ffffff' };
+const FB_PAL = { B:'#8a4a1e', w:'#f4f4f4' };
+const FB = [
+  [ "...BBBB...", ".BBBBBBBB.", "BBBwwwwBBB", "BBBBBBBBBB", ".BBBBBBBB.", "...BBBB..." ],
+  [ "...BBBB...", ".BBBBBBBB.", "BBBBBBBBBB", "BBBwwwwBBB", ".BBBBBBBB.", "...BBBB..." ]
+];
+
+function drawBale(x, base) {
+  const cx = x+18, cy = base-18;
+  disc(cx, cy, 18, '#caa03c');
+  disc(cx, cy, 13, '#d8b04a');
+  disc(cx, cy, 8, '#c49a34');
+  disc(cx, cy, 3, '#a07a24');
+}
+function drawFence(o) {
+  const x = o.x, y = o.y;
+  [0, 31, 62].forEach(dx => { R('#8b6a3e', x+dx, y-36, 4, 36); R('#a88050', x+dx, y-36, 1, 36); });
+  R('#9a7646', x, y-30, o.w, 4);
+  R('#9a7646', x, y-16, o.w, 4);
+}
+
+const OBST_CORN = {
+  hay:       { w:36, h:36, draw:o => drawBale(o.x, o.y),
+               boxes:o => [{ x:o.x+4, y:o.y-o.h+4, w:o.w-8, h:o.h-4 }] },
+  haypair:   { w:76, h:36, draw:o => { drawBale(o.x, o.y); drawBale(o.x+40, o.y); },
+               boxes:o => [{ x:o.x+4, y:o.y-o.h+4, w:o.w-8, h:o.h-4 }] },
+  scarecrow: { w:42, h:60, draw:o => sprite(SCARECROW, SC_PAL, o.x, o.y-60, 3),
+               boxes:o => [{ x:o.x+10, y:o.y-o.h+4, w:o.w-20, h:o.h-4 }] },
+  fence:     { w:66, h:36, draw:drawFence,
+               boxes:o => [{ x:o.x+2, y:o.y-o.h+2, w:o.w-4, h:o.h-2 }] },
+  crow:      { w:42, h:27,
+               draw:(o,s) => sprite(PIGEON[Math.floor(s.t/6) % 2], CROW_PAL, o.x, o.y-27, 3),
+               boxes:o => [{ x:o.x+6, y:o.y-o.h+6, w:o.w-12, h:o.h-12 }] },
+  football:  { w:30, h:18, spd:1.2,
+               draw:(o,s) => sprite(FB[Math.floor(s.t/5) % 2], FB_PAL, o.x, o.y-18, 3),
+               boxes:o => [{ x:o.x+3, y:o.y-o.h+3, w:o.w-6, h:o.h-6 }] }
+};
+const SPAWN_CORN = [
+  { id:'hay',       min:0,   n:2 },
+  { id:'fence',     min:0,   n:2 },
+  { id:'scarecrow', min:0,   n:1 },
+  { id:'haypair',   min:100, n:1 }
+];
+const AIR_CORN = [
+  { id:'crow',     min:150 },
+  { id:'football', min:250 }
+];
+
+function stalk(x, base, h, sc, c) {
+  R(c.stem, x, base-h, 3*sc, h);
+  for (let k=1; k<=3; k++) {
+    const y = base - Math.round(h*k/4);
+    R(c.leaf, x-5*sc, y, 5*sc, 2*sc);
+    R(c.leaf, x+3*sc, y-2*sc, 5*sc, 2*sc);
+  }
+  R('#e8c33a', x+3*sc, base-Math.round(h*0.5), 3*sc, 6*sc);
+  R('#d9b86a', x-sc, base-h-3*sc, 5*sc, 3*sc);
+}
+function cornRow(off, spacing, base, baseH, sc, c) {
+  const k0 = Math.floor(off/spacing);
+  for (let i=-1; i<W/spacing+2; i++) {
+    const idx = k0+i, x = idx*spacing - off;
+    const h = baseH + ((((idx*7)%5)+5)%5) * 2*sc;
+    stalk(x, base, h, sc, c);
+  }
+}
+function drawCornBg(s) {
+  const t = s.t, sp = s.speed * BG_SPEED;
+  const g = ctx.createLinearGradient(0,0,0,170);
+  g.addColorStop(0,'#79c2ee'); g.addColorStop(1,'#cfeaf5');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+
+  disc(770, 52, 20, '#ffe27a');
+  disc(770, 52, 14, '#fff0a8');
+
+  const co = (t*sp*0.05) % 900;
+  [[80,40],[380,66],[650,34]].forEach(([cx,cy]) => {
+    for (let k=0; k<2; k++) {
+      const x = cx + k*900 - co;
+      R('#ffffff', x, cy+8, 64, 12);
+      R('#ffffff', x+10, cy, 36, 12);
+      R('#ffffff', x+36, cy+4, 28, 12);
+      R('#e4eef6', x, cy+18, 64, 2);
+    }
+  });
+
+  const bo = (t*sp*0.12) % 1000;
+  for (let k=0; k<3; k++) {
+    const x = 300 + k*1000 - bo;
+    R('#a52a2a', x, 112, 90, 50);
+    R('#5e1f1f', x-4, 104, 98, 10);
+    R('#5e1f1f', x+8, 96, 74, 10);
+    R('#5e1f1f', x+20, 90, 50, 8);
+    R('#f2f2f2', x+30, 128, 30, 34);
+    R('#a52a2a', x+33, 131, 24, 28);
+    R('#f2f2f2', x+44, 131, 2, 28);
+    R('#b8bec6', x+100, 90, 22, 72);
+    R('#8a9098', x+102, 84, 18, 6);
+  }
+
+  const to = (t*sp*0.15) % 120;
+  R('#4f8a4a', 0, 150, W, 20);
+  for (let x=-120, i=0; x<W+120; x+=30, i++) R('#4f8a4a', x - to, 144 + (i%3)*4, 30, 10);
+
+  R('#9bb05a', 0, 162, W, H-162);
+  cornRow(t*sp*0.25, 14, 200, 36, 1, { stem:'#8aa845', leaf:'#9bbb55' });
+  cornRow(t*sp*0.45, 26, 226, 44, 2, { stem:'#6f9a3a', leaf:'#7fae45' });
+  cornRow(t*sp*0.70, 34, 248, 54, 2, { stem:'#4f7f2a', leaf:'#5f9a34' });
+}
+function drawCornGround(s) {
+  const off = s.t * s.speed;
+  R('#a8793f', 0, GROUND, W, H-GROUND);
+  R('#8a5e2e', 0, GROUND, W, 4);
+  R('#8f6530', 0, GROUND+16, W, 3);
+  R('#8f6530', 0, GROUND+34, W, 3);
+  const go = off % 120;
+  for (let x=-120; x<W+120; x+=40) {
+    const j = ((Math.round(x/40)%3)+3)%3;
+    R('#c49a62', x - go + j*11, GROUND+8 + j*8, 6, 3);
+  }
+  const to = off % 60;
+  for (let x=-60; x<W+60; x+=60) {
+    R('#4f7f2a', x - to, GROUND-6, 2, 6);
+    R('#4f7f2a', x - to + 4, GROUND-4, 2, 4);
+  }
+}
+
+/* ====================== theme selection ====================== */
+const THEMES = {
+  chamber: { name:'Unicameral Cat Dash',   hud:HUD_CHAMBER, obst:OBST_CHAMBER, spawn:SPAWN_CHAMBER, air:AIR_CHAMBER,
+             draw:s => drawChamber(s) },
+  omaha:   { name:'Omaha Street Cat Dash', hud:HUD_OMAHA,   obst:OBST_OMAHA,   spawn:SPAWN_OMAHA,   air:AIR_OMAHA,
+             draw:s => { drawStreet(s); drawStreetGround(s); } },
+  corn:    { name:'Cornfield Cat Dash',    hud:HUD_CORN,    obst:OBST_CORN,    spawn:SPAWN_CORN,    air:AIR_CORN,
+             draw:s => { drawCornBg(s); drawCornGround(s); } }
+};
+const THEME_KEYS = Object.keys(THEMES);
+const forced = new URLSearchParams(location.search).get('theme');
+const T = THEMES[forced] || THEMES[THEME_KEYS[Math.floor(Math.random()*THEME_KEYS.length)]];
+const OBST = T.obst;
+document.title = T.name;
+
+/* ====================== game state ====================== */
+const mk = (id,x,y) => ({ id, x, y, w:OBST[id].w, h:OBST[id].h, vy:0 });
+let state, hi = +localStorage.getItem('dashHi') || 0;
+let bag = [];
+
+function reset() {
+  bag = [];
+  state = {
+    running:false, over:false, t:0, score:0, speed:6,
+    nextSpawn:60, obstacles:[],
+    p:{ x:80, y:GROUND, w:48, h:33, vy:0, duck:false, onGround:true }
+  };
+}
+reset();
+
+function jump() {
+  if (state.over) { if (state.t > 20) { reset(); state.running = true; } return; }
+  if (!state.running) state.running = true;
+  const p = state.p;
+  if (p.onGround) { p.vy = -13.5; p.onGround = false; }
+}
+addEventListener('keydown', e => {
+  if (['Space','ArrowUp','ArrowDown'].includes(e.code)) e.preventDefault();
+  if (e.code === 'Space' || e.code === 'ArrowUp') jump();
+  if (e.code === 'ArrowDown') state.p.duck = true;
+});
+addEventListener('keyup', e => { if (e.code === 'ArrowDown') state.p.duck = false; });
+cv.addEventListener('pointerdown', e => {
+  const y = e.offsetY / cv.clientHeight;
+  if (y > 0.75 && state.running && !state.over) state.p.duck = true; else jump();
+});
+addEventListener('pointerup', () => state.p.duck = false);
+
+function nextObstacle() {
+  if (!bag.length) {
+    T.spawn.forEach(g => {
+      if (state.score >= g.min) for (let i=0;i<g.n;i++) bag.push(g.id);
+    });
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [bag[i], bag[j]] = [bag[j], bag[i]];
+    }
+  }
+  return bag.pop();
+}
+function spawn() {
+  const air = T.air.filter(a => state.score >= a.min);
+  if (air.length && Math.random() < 0.25) {
+    const y = AIR_HEIGHTS[Math.floor(Math.random()*AIR_HEIGHTS.length)];
+    const a = air[Math.floor(Math.random()*air.length)];
+    state.obstacles.push(mk(a.id, W+20, y));
+  } else {
+    state.obstacles.push(mk(nextObstacle(), W+20, GROUND));
+  }
+  state.nextSpawn = 50 + Math.random()*60 + (14 - state.speed) * 4;
+}
+
+function hitbox(p) {
+  const h = p.duck && p.onGround ? 22 : p.h;
+  return { x:p.x+6, y:p.y-h+4, w:p.w-12, h:h-6 };
+}
+const hit = (a,b) => a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y;
+
+function update() {
+  state.t++;
+  if (!state.running || state.over) return;
+  const s = state, p = s.p;
+  s.speed = Math.min(14, 6 + s.score / 400);
+  s.score += s.speed * 0.15;
+
+  p.vy += 0.75; p.y += p.vy;
+  if (p.y >= GROUND) { p.y = GROUND; p.vy = 0; p.onGround = true; }
+  if (p.duck && !p.onGround) p.vy += 0.8;
+
+  if (--s.nextSpawn <= 0) spawn();
+  s.obstacles.forEach(o => {
+    const d = OBST[o.id];
+    o.x -= s.speed * (d.spd || 1);
+    if (d.tick) d.tick(o);
+  });
+  s.obstacles = s.obstacles.filter(o => o.x + o.w > -60);
+
+  const hb = hitbox(p);
+  if (s.obstacles.some(o => OBST[o.id].boxes(o).some(b => hit(hb, b)))) {
+    s.over = true; s.t = 0;
+    if (s.score > hi) { hi = Math.floor(s.score); localStorage.setItem('dashHi', hi); }
+  }
+}
+
+/* ====================== main draw ====================== */
+function draw() {
+  const s = state;
+  T.draw(s);
+  s.obstacles.forEach(o => OBST[o.id].draw(o, s));
+  drawPlayer(s.p, s.t);
+
+  const score = 'HI ' + String(hi).padStart(5,'0') + '  ' + String(Math.floor(s.score)).padStart(5,'0');
+  const sw = score.length*12 - 3;
+  plate(W-16-sw-14, 10, sw+14, 29);
+  ptext(score, W-16-7, 17, 3, T.hud.ink, 'right');
+
+  if (!s.running) {
+    plate(W/2-150, 85, 300, 74);
+    ptext('SPACE TO START', W/2, 96, 3, T.hud.accent, 'center');
+    ptext('DOWN TO DUCK',  W/2, 124, 3, T.hud.ink, 'center');
+  }
+  if (s.over) {
+    plate(W/2-190, 72, 380, 84);
+    ptext('GAME OVER', W/2, 84, 5, T.hud.accent, 'center');
+    ptext('SPACE TO RESTART', W/2, 124, 3, T.hud.ink, 'center');
+  }
+}
+
+(function loop(){ update(); draw(); requestAnimationFrame(loop); })();
+</script>
+</body>
+</html>
