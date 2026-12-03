@@ -16,7 +16,7 @@
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const W = cv.width, H = cv.height, GROUND = 250;
 const BG_SPEED = 0.45;   // scenery scroll speed relative to the game; lower = slower
-const AIR_HEIGHTS = [GROUND-18, GROUND-64, GROUND-100];   // low (duck), mid, high
+const AIR_HEIGHTS = [GROUND-4, GROUND-64, GROUND-165];   // low (jump over), mid (walk under), high (bobs)
 
 /* ====================== shared helpers ====================== */
 const R = (c,x,y,w,h) => { ctx.fillStyle=c; ctx.fillRect(Math.round(x),Math.round(y),w,h); };
@@ -985,9 +985,12 @@ function nextObstacle() {
 function spawn() {
   const air = T.air.filter(a => state.score >= a.min);
   if (air.length && Math.random() < 0.25) {
-    const y = AIR_HEIGHTS[Math.floor(Math.random()*AIR_HEIGHTS.length)];
+    const lane = Math.floor(Math.random()*AIR_HEIGHTS.length);
+    const y = AIR_HEIGHTS[lane];
     const a = air[Math.floor(Math.random()*air.length)];
-    state.obstacles.push(mk(a.id, W+20, y));
+    const o = mk(a.id, W+20, y);
+    if (lane === 2) { o.bob = true; o.y0 = y; o.ph = Math.random()*6.28; }
+    state.obstacles.push(o);
   } else {
     state.obstacles.push(mk(nextObstacle(), W+20, GROUND));
   }
@@ -1015,6 +1018,7 @@ function update() {
   s.obstacles.forEach(o => {
     const d = OBST[o.id];
     o.x -= s.speed * (d.spd || 1);
+    if (o.bob) o.y = o.y0 + Math.sin(s.t/14 + o.ph) * 10;
     if (d.tick) d.tick(o);
   });
   s.obstacles = s.obstacles.filter(o => o.x + o.w > -60);
