@@ -735,79 +735,112 @@ function drawStreetGround(s) {
 }
 
 /* #####################################################################
-   THEME 3: CORNFIELD
+   THEME 3: BARN / CORNFIELD
    ##################################################################### */
 const HUD_CORN = { fill:'#f6efc8', border:'#5a3a22', ink:'#3a2a14', accent:'#b22222' };
+const BALE = 36;
 
-const SC_PAL = { T:'#5a3a22', F:'#e8b890', E:'#222222', R:'#b03030', B:'#2f4f8f', Y:'#e0c060', P:'#6b4a2a' };
-const SCARECROW = [
-  "....TTTTTT....",
-  "..TTTTTTTTTT..",
-  "....FFFFFF....",
-  "....FEFFEF....",
-  "....FFFFFF....",
-  "YYRRRRRRRRRRYY",
-  "YYYRRRRRRRRYYY",
-  "..YRRRRRRRRY..",
-  "....RRRRRR....",
-  "....RRRRRR....",
-  "....BBBBBB....",
-  "....BBBBBB....",
-  "......PP......",
-  "......PP......",
-  "......PP......",
-  "......PP......",
-  "......PP......",
-  "......PP......",
-  "......PP......",
-  "......PP......"
-];
-const CROW_PAL = { G:'#2a2a30', g:'#16161a', W:'#44444c', N:'#2a2a30', O:'#e0a030', E:'#ffffff' };
-const FB_PAL = { B:'#8a4a1e', w:'#f4f4f4' };
-const FB = [
-  [ "...BBBB...", ".BBBBBBBB.", "BBBwwwwBBB", "BBBBBBBBBB", ".BBBBBBBB.", "...BBBB..." ],
-  [ "...BBBB...", ".BBBBBBBB.", "BBBBBBBBBB", "BBBwwwwBBB", ".BBBBBBBB.", "...BBBB..." ]
+const TRACTOR_PAL = { R:'#d32f2f', r:'#8e1b1b', K:'#1c1c1c', G:'#9e9e9e', W:'#9bd3ee', Y:'#f2c230', S:'#555555' };
+const TRACTOR = fit([
+  "....S......rrrrrrrr...",
+  "....S......RWWWWWWR...",
+  ".RRRRRRRRR.RWWWWWWR...",
+  ".RRRRRRRRRRRWWWWWWR...",
+  ".RYYYYYRRRRRRRRRRRR...",
+  ".RRRRRRRRRRRRRRRRRRR..",
+  ".rrrrrrrrrr...KKKKK...",
+  "..rrrrrrrr...KKKKKKK..",
+  "............KKKKKKKKK.",
+  "............KKKKKKKKK.",
+  "..KKKK......KKKGGGKKK.",
+  ".KKKKKK.....KKKGGGKKK.",
+  ".KKGGKK.....KKKKKKKKK.",
+  ".KKKKKK......KKKKKKK..",
+  "..KKKK........KKKKK..."
+],22);
+
+const CRANE_PAL = { G:'#8c8f94', g:'#c4c7cc', R:'#d32f2f', W:'#f4f4f4', K:'#222222' };
+const CRANE = [
+  fit([
+    ".............GG.....",
+    "............GGGG....",
+    "...........GGGGGG...",
+    "RRR........GGGGGGG..",
+    "WWWggggggGGGGGGGGGG.",
+    "KK.......GGGGGGGGGG.",
+    "..........GGGGGGGG..",
+    "..................KK",
+    "...................K"
+  ],20),
+  fit([
+    "....................",
+    "....................",
+    "....................",
+    "RRR.................",
+    "WWWggggggGGGGGGGGGG.",
+    "KK.......GGGGGGGGGG.",
+    "........GGGGGGGGGGGG",
+    "..........GGGGGG..KK",
+    "............GGGG...."
+  ],20)
 ];
 
-function drawBale(x, base) {
-  const cx = x+18, cy = base-18;
-  disc(cx, cy, 18, '#caa03c');
-  disc(cx, cy, 13, '#d8b04a');
-  disc(cx, cy, 8, '#c49a34');
-  disc(cx, cy, 3, '#a07a24');
-}
-function drawFence(o) {
-  const x = o.x, y = o.y;
-  [0, 31, 62].forEach(dx => { R('#8b6a3e', x+dx, y-36, 4, 36); R('#a88050', x+dx, y-36, 1, 36); });
-  R('#9a7646', x, y-30, o.w, 4);
-  R('#9a7646', x, y-16, o.w, 4);
+const LARK_PAL = { Y:'#f5d02c', K:'#1a1a1a', B:'#8a6a3a', b:'#5e4426', W:'#ffffff', O:'#c9b8a0' };
+const LARK = fit([
+  "..BBBB........",
+  ".BBbBBBBB.....",
+  "OBKBBBBBBBB...",
+  "YYYBBbBBBBBBWW",
+  "YKKYYBBBBBBBW.",
+  "YYYYYYBBBBB...",
+  ".YYYYYBBBB....",
+  "..O.O........."
+],14);
+
+function roundBale(x, top, d) {
+  const cx = x + d/2, cy = top + d/2, r = d/2;
+  for (let gx=0; gx<d; gx+=4) for (let gy=0; gy<d; gy+=4) {
+    const dist = Math.hypot(x+gx+2-cx, top+gy+2-cy);
+    if (dist > r) continue;
+    const col = dist > r-4 ? '#8a6212' : dist < 4 ? '#7a5410'
+              : (Math.floor(dist/5) % 2 ? '#c9972b' : '#e8bf45');
+    R(col, x+gx, top+gy, 4, 4);
+  }
 }
 
 const OBST_CORN = {
-  hay:       { w:36, h:36, draw:o => drawBale(o.x, o.y),
-               boxes:o => [{ x:o.x+4, y:o.y-o.h+4, w:o.w-8, h:o.h-4 }] },
-  haypair:   { w:76, h:36, draw:o => { drawBale(o.x, o.y); drawBale(o.x+40, o.y); },
-               boxes:o => [{ x:o.x+4, y:o.y-o.h+4, w:o.w-8, h:o.h-4 }] },
-  scarecrow: { w:42, h:60, draw:o => sprite(SCARECROW, SC_PAL, o.x, o.y-60, 3),
-               boxes:o => [{ x:o.x+10, y:o.y-o.h+4, w:o.w-20, h:o.h-4 }] },
-  fence:     { w:66, h:36, draw:drawFence,
-               boxes:o => [{ x:o.x+2, y:o.y-o.h+2, w:o.w-4, h:o.h-2 }] },
-  crow:      { w:42, h:27,
-               draw:(o,s) => sprite(PIGEON[Math.floor(s.t/6) % 2], CROW_PAL, o.x, o.y-27, 3),
-               boxes:o => [{ x:o.x+6, y:o.y-o.h+6, w:o.w-12, h:o.h-12 }] },
-  football:  { w:30, h:18, spd:1.2,
-               draw:(o,s) => sprite(FB[Math.floor(s.t/5) % 2], FB_PAL, o.x, o.y-18, 3),
-               boxes:o => [{ x:o.x+3, y:o.y-o.h+3, w:o.w-6, h:o.h-6 }] }
+  single:  { w:BALE,   h:BALE,   draw:o => roundBale(o.x, o.y-BALE, BALE),
+             boxes:o => [{ x:o.x+7, y:o.y-BALE+8, w:BALE-14, h:BALE-8 }] },
+  double:  { w:2*BALE, h:BALE,
+             draw:o => { roundBale(o.x, o.y-BALE, BALE); roundBale(o.x+BALE, o.y-BALE, BALE); },
+             boxes:o => [{ x:o.x+6, y:o.y-BALE+8, w:2*BALE-12, h:BALE-8 }] },
+  pyramid: { w:2*BALE, h:2*BALE,
+             draw:o => { roundBale(o.x, o.y-BALE, BALE); roundBale(o.x+BALE, o.y-BALE, BALE); roundBale(o.x+BALE/2, o.y-2*BALE, BALE); },
+             boxes:o => [
+               { x:o.x+6,        y:o.y-BALE+6,   w:2*BALE-12, h:BALE-6 },
+               { x:o.x+BALE/2+8, y:o.y-2*BALE+8, w:BALE-16,   h:BALE-2 }
+             ] },
+  epic:    { w:57, h:41, draw:o => signBoard(o,'EPIC',3,57,27),
+             boxes:o => [{ x:o.x+3, y:o.y-o.h+3, w:o.w-6, h:o.h-3 }] },
+  tractor: { w:66, h:45, draw:o => sprite(TRACTOR, TRACTOR_PAL, o.x, o.y-45, 3),
+             boxes:o => [{ x:o.x+4, y:o.y-o.h+9, w:o.w-8, h:o.h-9 }] },
+  crane:   { w:60, h:27,
+             draw:(o,s) => sprite(CRANE[Math.floor(s.t/10) % 2], CRANE_PAL, o.x, o.y-27, 3),
+             boxes:o => [{ x:o.x+4, y:o.y-o.h+4, w:o.w-8, h:o.h-8 }] },
+  lark:    { w:42, h:24,
+             draw:(o,s) => sprite(LARK, LARK_PAL, o.x, o.y-24 - (Math.floor(s.t/6) % 2 ? 3 : 0), 3),
+             boxes:o => [{ x:o.x+4, y:o.y-o.h+4, w:o.w-8, h:o.h-8 }] }
 };
 const SPAWN_CORN = [
-  { id:'hay',       min:0,   n:2 },
-  { id:'fence',     min:0,   n:2 },
-  { id:'scarecrow', min:0,   n:1 },
-  { id:'haypair',   min:100, n:1 }
+  { id:'single',  min:0,   n:1 },
+  { id:'double',  min:0,   n:1 },
+  { id:'epic',    min:0,   n:2 },
+  { id:'tractor', min:150, n:1 },
+  { id:'pyramid', min:250, n:1 }
 ];
 const AIR_CORN = [
-  { id:'crow',     min:150 },
-  { id:'football', min:250 }
+  { id:'crane', min:300 },
+  { id:'lark',  min:300 }
 ];
 
 function stalk(x, base, h, sc, c) {
@@ -895,7 +928,7 @@ const THEMES = {
              draw:s => drawChamber(s) },
   omaha:   { name:'Omaha Street Cat Dash', hud:HUD_OMAHA,   obst:OBST_OMAHA,   spawn:SPAWN_OMAHA,   air:AIR_OMAHA,
              draw:s => { drawStreet(s); drawStreetGround(s); } },
-  corn:    { name:'Cornfield Cat Dash',    hud:HUD_CORN,    obst:OBST_CORN,    spawn:SPAWN_CORN,    air:AIR_CORN,
+  corn:    { name:'Barn Cat Dash',         hud:HUD_CORN,    obst:OBST_CORN,    spawn:SPAWN_CORN,    air:AIR_CORN,
              draw:s => { drawCornBg(s); drawCornGround(s); } }
 };
 const THEME_KEYS = Object.keys(THEMES);
