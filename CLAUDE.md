@@ -1,0 +1,9 @@
+# geraldfraas.github.io: notes for Claude
+
+Owner: Gerald Fraas. This repo is the landing page for his browser tools, served at https://cameronstoolkit.com/ by GitHub Pages (branch `main`; the domain is set by the `CNAME` file). It is a user site, so geraldfraas.github.io now redirects to the custom domain.
+
+- `index.html`: one static page, ASCII only, no outside scripts or fonts. It describes both tools and links to https://compare.cameronstoolkit.com/ (repo BillCompare) and https://redline.cameronstoolkit.com/ (repo NE-Redliner).
+- `google37260fda5930d257.html`: Google Search Console verification file. Leave it.
+- Keep wording plain: both tools run in the browser, nothing is uploaded, no accounts and no software downloads. No claim of affiliation and no "not official" disclaimer (owner's decision).
+- DNS is at Cloudflare, every record "DNS only" (grey cloud), because the proxy breaks GitHub's HTTPS certificate. Keep the TXT records for GitHub Pages and Search Console. Each tool repo has its own `CNAME` file (compare. and redline. subdomains).
+- History: Chrome flagged geraldfraas.github.io as a deceptive site on 11/30. This repo was created 12/2 so the root had a real page and could be verified in Search Console. A review of the old host was pending on 12/2. Search Console shows no issue on cameronstoolkit.com.
