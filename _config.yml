@@ -1,0 +1,3 @@
+# Keep notes and source folders out of the published website. They stay in the repo.
+exclude:
+  - CLAUDE.md
