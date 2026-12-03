@@ -13,10 +13,13 @@
 <body>
 <canvas id="c" width="900" height="300"></canvas>
 <script>
+/* Five themes. One is picked at random on each page load; ?theme=chamber|omaha|corn|gameday|sandhills forces one.
+   Each theme sets its own obstacles, spawn table, air table, air lane heights, HUD colors, background,
+   cat look, high-score key and any extra rules (Gameday adds football points, fireworks and a balloon timer). */
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const W = cv.width, H = cv.height, GROUND = 250;
 const BG_SPEED = 0.45;   // scenery scroll speed relative to the game; lower = slower
-const AIR_HEIGHTS = [GROUND-4, GROUND-64, GROUND-165];   // low (jump over), mid (walk under), high (bobs)
+const AIR_HEIGHTS_STD = [GROUND-4, GROUND-64, GROUND-165];   // low (jump over), mid (walk under), high (bobs)
 
 /* ====================== shared helpers ====================== */
 const R = (c,x,y,w,h) => { ctx.fillStyle=c; ctx.fillRect(Math.round(x),Math.round(y),w,h); };
@@ -34,11 +37,16 @@ function disc(cx, cy, r, col) {
     R(col, cx-hw, cy+y, hw*2, 2);
   }
 }
+function pxLine(x0, y0, x1, y1, col) {
+  const n = Math.max(1, Math.round(Math.max(Math.abs(x1-x0), Math.abs(y1-y0))));
+  for (let i=0; i<=n; i++) R(col, x0 + (x1-x0)*i/n - 1, y0 + (y1-y0)*i/n - 1, 3, 3);
+}
 
-/* ====================== pixel font ====================== */
+/* ====================== pixel font (union of all themes) ====================== */
 const FONT = {
-  A:["010","101","111","101","101"], C:["111","100","100","100","111"],
-  D:["110","101","101","101","110"], E:["111","100","110","100","111"],
+  A:["010","101","111","101","101"], B:["110","101","110","101","110"],
+  C:["111","100","100","100","111"], D:["110","101","101","101","110"],
+  E:["111","100","110","100","111"], F:["111","100","110","100","100"],
   G:["111","100","101","101","111"], H:["101","101","111","101","101"],
   I:["111","010","010","010","111"], K:["101","101","110","101","101"],
   L:["100","100","100","100","111"], M:["101","111","111","101","101"],
@@ -46,7 +54,7 @@ const FONT = {
   P:["111","101","111","100","100"], R:["111","101","110","101","101"],
   S:["111","100","111","001","111"], T:["111","010","010","010","010"],
   U:["101","101","101","101","111"], V:["101","101","101","101","010"],
-  W:["101","101","111","111","101"],
+  W:["101","101","111","111","101"], Y:["101","101","010","010","010"],
   "0":["111","101","101","101","111"], "1":["010","110","010","010","111"],
   "2":["111","001","111","100","111"], "3":["111","001","111","001","111"],
   "4":["101","101","111","001","001"], "5":["111","100","111","001","111"],
@@ -64,12 +72,12 @@ function ptext(str, x, y, s, col, align='left') {
     cx += 4*s;
   }
 }
-function plate(x, y, w, h) {
+function plate(x, y, w, h) {   // T is the active theme, chosen once at load
   R(T.hud.border, x, y, w, h);
   R(T.hud.fill, x+3, y+3, w-6, h-6);
 }
 
-/* ====================== cat ====================== */
+/* ====================== cat (plain, or with a jersey per theme) ====================== */
 const CAT_PAL = { B:'#9a6a3a', D:'#4a2e16', L:'#e3c498', K:'#2a1a12', G:'#7ccf3a', P:'#e89aa0' };
 const CAT_TOP = [
   "...........B..B.",
@@ -82,6 +90,15 @@ const CAT_TOP = [
   ".BDBDBDBDBDBDB..",
   "..DBDBDBDBDBD..."
 ];
+function jerseyTop(num) {   // red jersey with the number across his back
+  const g = CAT_TOP.map(r => r.split(''));
+  for (let r=3; r<=8; r++) for (let c=2; c<=8; c++) if (g[r][c] !== '.') g[r][c] = 'J';
+  FONT[num].forEach((row,i) => [...row].forEach((v,j) => { if (v === '1') g[4+j][3+(4-i)] = 'W'; }));
+  return g.map(r => r.join(''));
+}
+const JERSEY_NUM = '7';   // any single digit 0-9
+const CAT_PLAIN  = { top:CAT_TOP, pal:CAT_PAL };
+const CAT_JERSEY = { top:jerseyTop(JERSEY_NUM), pal:Object.assign({}, CAT_PAL, { J:'#c62828', W:'#f4f4f4' }) };
 const CAT_TAIL = [ ".DBB...", ".BD....", ".BD....", ".BBDB..", "..BBDBB" ];
 const CAT_LEGS = [
   [ "..BB.BB..BB.BB..", "..LL.LL..LL.LL.." ],
@@ -90,12 +107,12 @@ const CAT_LEGS = [
 function drawPlayer(p, t) {
   const S = 3, TW = 7, ducking = p.duck && p.onGround;
   const frame = (p.onGround && Math.floor(t/6) % 2) ? 1 : 0;
-  const rows = CAT_TOP.concat(CAT_LEGS[frame])
+  const rows = T.cat.top.concat(CAT_LEGS[frame])
     .map((r,i) => (CAT_TAIL[i] || ".".repeat(TW)) + r);
   ctx.save();
   ctx.translate(p.x - TW*S, p.y);
   if (ducking) ctx.scale(1.15, 0.65);
-  sprite(rows, CAT_PAL, 0, -rows.length*S, S);
+  sprite(rows, T.cat.pal, 0, -rows.length*S, S);
   ctx.restore();
 }
 
@@ -922,33 +939,755 @@ function drawCornGround(s) {
   }
 }
 
+const LANE_WEIGHTS_GAMEDAY = [0.25, 0.30, 0.45];         // low, mid, high
+const QLEN = 500;           // distance per quarter
+const FIREWORK_EVERY = 500; // distance between fireworks
+const PTS_EVERY = 100;      // distance between scoring plays
+function footballPoints() {
+  const r = Math.random();
+  return r < 0.35 ? 7 : r < 0.70 ? 3 : r < 0.80 ? 6 : r < 0.90 ? 8 : 2;
+}
+
+/* #####################################################################
+   THEME 4: GAMEDAY
+   ##################################################################### */
+const HUD_GAME = { fill:'#1c2430', border:'#d32f2f', ink:'#ffb000', accent:'#ff6a4a' };
+
+/* ---- fans ---- */
+const FAN_TOP = [
+  "...CCCCCC...",
+  "..CCCCCCCC..",
+  "..SSSSSSSS..",
+  "..SSESSESS..",
+  "..SSSSSSSS..",
+  "...SSSSSS...",
+  "....SSSS....",
+  "..RRRRRRRR..",
+  ".RRRRRRRRRR.",
+  ".RRRRRRRRRR.",
+  "SSRRRRRRRRSS",
+  "SSRRRRRRRRSS",
+  "..RRRRRRRR..",
+  "..JJJJJJJJ..",
+  "..JJJJJJJJ.."
+];
+const FAN = [
+  fit(FAN_TOP.concat(["..JJJ..JJJ..","..JJJ..JJJ..","..JJJ..JJJ..","..JJJ..JJJ..",".BBBB..BBBB."]),12),
+  fit(FAN_TOP.concat(["...JJ..JJ...","...JJ..JJ...","...JJ..JJ...","...JJ..JJ...","..BBB..BBB.."]),12)
+];
+const FAN_PAL_A = { C:'#f4ecd0', S:'#e8b890', E:'#222222', R:'#d32f2f', J:'#2e3a52', B:'#111111' };
+const FAN_PAL_B = { C:'#c62828', S:'#8a5a3a', E:'#111111', R:'#d32f2f', J:'#3a3a3a', B:'#111111' };
+const fanFrame = s => Math.floor(s.t/8) % 2;
+
+/* ---- ground props ---- */
+function gameSign(o) {
+  const bw = 57, bh = 43, x = o.x, y = o.y - o.h;
+  R('#5e3a18', x + Math.round(bw/2) - 3, y + bh, 7, 14);
+  R('#5e3a18', x, y, bw, bh);
+  R('#f4ecd0', x+3, y+3, bw-6, bh-6);
+  ptext('GAME', x + Math.round((bw-45)/2), y+6,  3, '#b71c1c');
+  ptext('DAY',  x + Math.round((bw-33)/2), y+23, 3, '#b71c1c');
+}
+function drawCooler(o) {
+  const x = o.x, y = o.y;
+  R('#c62828', x, y-24, 40, 24);
+  R('#9b1c1c', x, y-6, 40, 6);
+  R('#f4f4f4', x-2, y-28, 44, 6);
+  R('#555555', x+12, y-33, 16, 3);
+  R('#555555', x+10, y-33, 3, 6);
+  R('#555555', x+27, y-33, 3, 6);
+}
+function drawTable(o) {
+  const x = o.x, y = o.y;
+  R('#6e747a', x+4, y-26, 4, 26);
+  R('#6e747a', x+58, y-26, 4, 26);
+  R('#d32f2f', x, y-30, 66, 4);
+  for (let i=0; i<66; i+=12) R('#f4f4f4', x+i+6, y-30, 6, 4);
+  R('#e8e8e8', x+2, y-26, 62, 5);
+  R('#f4f4f4', x+8, y-38, 14, 8);
+  R('#e8c33a', x+9, y-41, 12, 4);
+  R('#d32f2f', x+32, y-40, 6, 10);
+  R('#d32f2f', x+42, y-38, 6, 8);
+}
+function drawGrill(o, s) {
+  const x = o.x, y = o.y;
+  R('#333333', x+10, y-14, 3, 14);
+  R('#333333', x+27, y-14, 3, 14);
+  disc(x+20, y-30, 14, '#222222');
+  R('#444444', x+10, y-40, 8, 3);
+  R('#555555', x+18, y-46, 4, 4);
+  for (let k=0; k<3; k++) {
+    const py = y - 52 - ((s.t*0.7 + k*14) % 40);
+    disc(x+20 + Math.sin(s.t/9 + k*2)*3, py, 4, '#cfd2d6');
+  }
+}
+function drawPizza(o) {
+  const x = o.x, y = o.y;
+  for (let i=0; i<3; i++) {
+    const bx = x + (i%2)*2, by = y - 12*(i+1);
+    R('#d9b77a', bx, by, 40, 12);
+    R('#a8864e', bx, by+10, 40, 2);
+    R('#c2a066', bx+2, by+2, 36, 1);
+  }
+  R('#d32f2f', x+16, y-34, 8, 4);
+}
+function drawChair(o) {
+  const x = o.x, y = o.y;
+  pxLine(x+8,  y-12, x+32, y-1, '#6e747a');
+  pxLine(x+32, y-12, x+8,  y-1, '#6e747a');
+  R('#d32f2f', x+4, y-18, 30, 5);
+  R('#f4f4f4', x+12, y-18, 3, 5);
+  R('#f4f4f4', x+20, y-18, 3, 5);
+  R('#f4f4f4', x+28, y-18, 3, 5);
+  for (let k=0; k<24; k++) R('#d32f2f', x+30 + Math.round(k*0.25), y-18-k, 6, 1);
+  R('#f4f4f4', x+33, y-40, 3, 4);
+  R('#555555', x+6, y-27, 26, 3);
+  R('#555555', x+6, y-27, 3, 9);
+}
+const FOAM = [
+  "....FF...",
+  "....FF...",
+  "....FF...",
+  "....FF...",
+  "....FF...",
+  "...fFFfF.",
+  ".FFFFFFFF",
+  "FFFFFFFfF",
+  "FFFFFFFFF",
+  ".WWWWWWW.",
+  ".WWWWWWW."
+];
+const FOAM_PAL = { F:'#d32f2f', f:'#8e1b1b', W:'#f4f4f4' };
+function drawFinger(o, s) {
+  sprite(FAN[fanFrame(s)], FAN_PAL_A, o.x, o.y-60, 3);
+  R('#e8b890', o.x+37, o.y-44, 5, 18);
+  sprite(FOAM, FOAM_PAL, o.x+26, o.y-77, 3);
+}
+
+/* ---- air (DRONE sprite is shared with the Chamber theme) ---- */
+function drawBalloon(o, s) {
+  const cx = o.x + 13, top = o.y - 36, cy = top + 13;
+  disc(cx, cy, 12, '#d32f2f');
+  R('#ef6a6a', cx-7, cy-8, 4, 4);
+  R('#8e1b1b', cx-2, cy+12, 4, 4);
+  for (let i=0; i<4; i++) R('#e8e8e8', cx - 1 + Math.round(Math.sin(s.t/5 + i)*2), cy+16+i*2, 2, 2);
+}
+const PROP_BODY = [
+  "...........RR.",
+  "...........RR.",
+  ".WWWWWWWWWWRR.",
+  "PWWWKKWWWWWWW.",
+  ".WWWWWWWWWWW..",
+  "...RRRRRR.....",
+  "....WW..WW...."
+];
+const PROP = [
+  fit(PROP_BODY, 14),
+  fit(PROP_BODY.map((r,i) => (i===2 || i===4) ? 'P' + r.slice(1) : r), 14)
+];
+const PROP_PAL = { P:'#444444', W:'#f4f4f4', R:'#d32f2f', K:'#7aa9d0' };
+function drawBanner(o, s) {
+  sprite(PROP[Math.floor(s.t/3) % 2], PROP_PAL, o.x, o.y-21, 3);
+  R('#444444', o.x+42, o.y-12, 8, 2);
+  const bx = o.x + 50, by = o.y - 19 + Math.round(Math.sin(s.t/8));
+  R('#f4ecd0', bx, by, 62, 16);
+  R('#d32f2f', bx, by, 2, 16);
+  R('#d32f2f', bx+60, by, 2, 16);
+  ptext('GAMEDAY', bx+4, by+3, 2, '#b71c1c');
+}
+const OBST_GAMEDAY = {
+  fanA:     { w:36, h:60,
+              draw:(o,s) => sprite(FAN[fanFrame(s)], FAN_PAL_A, o.x, o.y-60, 3),
+              boxes:o => [{ x:o.x+6, y:o.y-o.h+4, w:o.w-12, h:o.h-4 }] },
+  fanB:     { w:36, h:60,
+              draw:(o,s) => sprite(FAN[fanFrame(s)], FAN_PAL_B, o.x, o.y-60, 3),
+              boxes:o => [{ x:o.x+6, y:o.y-o.h+4, w:o.w-12, h:o.h-4 }] },
+  finger:   { w:54, h:77, draw:drawFinger,
+              boxes:o => [ { x:o.x+6,  y:o.y-56, w:24, h:56 },
+                           { x:o.x+27, y:o.y-62, w:24, h:18 },
+                           { x:o.x+37, y:o.y-77, w:8,  h:15 },
+                           { x:o.x+36, y:o.y-44, w:7,  h:20 } ] },
+  cooler:   { w:44, h:33, draw:drawCooler,
+              boxes:o => [{ x:o.x+2, y:o.y-30, w:o.w-4, h:30 }] },
+  table:    { w:66, h:41, draw:drawTable,
+              boxes:o => [{ x:o.x+2, y:o.y-o.h+2, w:o.w-4, h:o.h-2 }] },
+  grill:    { w:40, h:48, draw:drawGrill,
+              boxes:o => [{ x:o.x+4, y:o.y-46, w:32, h:46 }] },
+  pizza:    { w:44, h:38, draw:drawPizza,
+              boxes:o => [{ x:o.x+2, y:o.y-36, w:40, h:36 }] },
+  chair:    { w:42, h:42, draw:drawChair,
+              boxes:o => [ { x:o.x+4, y:o.y-20, w:30, h:20 }, { x:o.x+29, y:o.y-42, w:12, h:24 } ] },
+  sign:     { w:57, h:57, draw:gameSign,
+              boxes:o => [ { x:o.x+3, y:o.y-o.h+3, w:o.w-6, h:40 }, { x:o.x+25, y:o.y-14, w:7, h:14 } ] },
+  balloon:  { w:26, h:36, draw:drawBalloon,
+              boxes:o => [{ x:o.x+2, y:o.y-34, w:22, h:28 }] },
+  banner:   { w:112, h:21, draw:drawBanner,
+              boxes:o => [ { x:o.x+4, y:o.y-18, w:34, h:15 }, { x:o.x+50, y:o.y-19, w:62, h:16 } ] },
+  drone:    { w:54, h:18,
+              draw:(o,s) => sprite(DRONE[Math.floor(s.t/3) % 2], DRONE_PAL, o.x, o.y-18 + Math.round(Math.sin(s.t/9)*2), 3),
+              boxes:o => [{ x:o.x+4, y:o.y-o.h+2, w:o.w-8, h:o.h-3 }] }
+};
+const SPAWN_GAMEDAY = [
+  { id:'fanA',     min:0,   n:1 },
+  { id:'fanB',     min:0,   n:1 },
+  { id:'cooler',   min:0,   n:1 },
+  { id:'table',    min:0,   n:1 },
+  { id:'grill',    min:0,   n:1 },
+  { id:'pizza',    min:0,   n:1 },
+  { id:'chair',    min:0,   n:1 },
+  { id:'sign',     min:0,   n:2 },
+  { id:'finger',   min:100, n:1 }
+];
+const AIR_GAMEDAY = [
+  { id:'balloon', min:100 },
+  { id:'drone',   min:250 },
+  { id:'banner',  min:350 }
+];
+
+/* ---- background ---- */
+function lightTower(sx) {
+  R('#6e747a', sx, 30, 5, 44);
+  R('#cfd3d8', sx-14, 10, 33, 20);
+  for (let j=0; j<3; j++) for (let i=0; i<3; i++) R('#fff7c0', sx-12+i*10, 12+j*6, 6, 4);
+}
+const PLAYS = [   // [when (in quarters), team, points]
+  [0.30,'H',7], [0.80,'G',3], [1.30,'H',3], [1.80,'H',7], [2.30,'G',7],
+  [2.70,'H',3], [3.16,'G',7], [3.40,'G',3], [3.70,'G',7]
+];
+function scoreboard(sx, s) {
+  const qi = Math.min(4, Math.floor(s.score/QLEN));
+  const q = ['1ST','2ND','3RD','4TH','FINAL'][qi];
+  let h = 0, g = 0;
+  PLAYS.forEach(([at, team, pts]) => {
+    if (s.score >= at*QLEN) { if (team === 'H') h += pts; else g += pts; }
+  });
+  const home = String(h).padStart(2,'0'), guest = String(g).padStart(2,'0');
+  R('#8a8f98', sx-2, 12, 100, 60);
+  R('#1c2430', sx, 14, 96, 56);
+  ptext('HOME ' + home,  sx+8, 20, 2, '#ffb000');
+  ptext('GUEST ' + guest, sx+8, 34, 2, '#ffb000');
+  ptext(q, sx+8, 50, 2, '#ff6a4a');
+}
+function drawStadium(s) {
+  const t = s.t, off = t * s.speed * BG_SPEED * 0.06;
+  R('#a9a398', 0, 78, W, 66);
+  R('#7a746a', 0, 70, W, 8);
+  const i0 = Math.floor(off/6);
+  for (let i=i0; i<=i0+W/6+1; i++) {
+    const sx = i*6 - off, wx = i*6;
+    const lift = Math.sin(wx/50 - t*0.1) > 0.92 ? 3 : 0;
+    for (let r=0; r<8; r++) {
+      const h = (Math.imul(i*31 + r*17 + 7, 2654435761) >>> 0) % 100;
+      const col = h<50 ? '#c62828' : h<72 ? '#e04646' : h<88 ? '#f4ecd0' : '#8a1c1c';
+      R(col, sx, 82 + r*7 - lift, 5, 5);
+    }
+  }
+  R('#8f897d', 0, 138, W, 8);
+  R('#c62828', 0, 146, W, 10);
+  R('#f4ecd0', 0, 150, W, 2);
+  const k0 = Math.floor(off/600);
+  for (let k=k0-1; k<=k0+2; k++) {
+    const sx = k*600 + 100 - off;
+    if (sx > -40 && sx < W+40) lightTower(sx);
+  }
+  const m0 = Math.floor(off/1200);
+  for (let k=m0-1; k<=m0+1; k++) {
+    const sx = k*1200 + 500 - off;
+    if (sx > -110 && sx < W+10) scoreboard(sx, s);
+  }
+}
+
+/* ---- field seen from a lap around the stadium ---- */
+const FL = 1350, FW = 600, FM = 120;           // field length, width, margin to the running path
+const ARC = Math.PI*FM/2, PER = 2*FL + 2*FW + 4*ARC;
+const FKY = 0.12;                               // screen squash for depth
+const APR = 20;     // thin green sideline strip
+const STAND = 60;   // total depth of the side seating
+function camAt(a) {
+  a = ((a % PER) + PER) % PER;
+  if (a < FL) return { x:a, y:-FM, phi:0 };  a -= FL;
+  if (a < ARC) { const q = -Math.PI/2 + a/FM; return { x:FL+FM*Math.cos(q), y:FM*Math.sin(q), phi:q+Math.PI/2 }; }  a -= ARC;
+  if (a < FW) return { x:FL+FM, y:a, phi:Math.PI/2 };  a -= FW;
+  if (a < ARC) { const q = a/FM; return { x:FL+FM*Math.cos(q), y:FW+FM*Math.sin(q), phi:q+Math.PI/2 }; }  a -= ARC;
+  if (a < FL) return { x:FL-a, y:FW+FM, phi:Math.PI };  a -= FL;
+  if (a < ARC) { const q = Math.PI/2 + a/FM; return { x:FM*Math.cos(q), y:FW+FM*Math.sin(q), phi:q+Math.PI/2 }; }  a -= ARC;
+  if (a < FW) return { x:-FM, y:FW-a, phi:1.5*Math.PI };  a -= FW;
+  const q = Math.PI + a/FM;
+  return { x:FM*Math.cos(q), y:FM*Math.sin(q), phi:q+Math.PI/2 };
+}
+function fieldColor(u, v, gu, gv, fwd, y, arc) {
+  const inField = u >= 0 && u <= FL && v >= 0 && v <= FW;
+  if (!inField) {
+    const out = Math.max(-APR-u, u-FL-APR, -APR-v, v-FW-APR);
+    if (out <= 0) return '#2f7a3a';                         // sideline strip
+    if (out < 6) return '#6a645a';                          // thin front wall
+    if (out < STAND) {                                      // red/white checkerboard seating
+      const cx = Math.floor((fwd + arc)/8), cy = Math.floor(y/6);
+      return ((cx + cy) & 1) ? '#c62828' : '#f4f4f4';
+    }
+    return '#6a645a';                                       // back wall
+  }
+  const lw = 1.3;
+  if (Math.min(u, FL-u)/gu < lw*1.6 || Math.min(v, FW-v)/gv < lw*1.6) return '#e9f2e0';
+  const ym = ((u % 90) + 90) % 90;
+  if (Math.min(ym, 90-ym)/gu < lw) return '#e9f2e0';
+  if (u < 100 || u > FL-100) return '#9b3030';
+  return (Math.floor(u/90) % 2) ? '#3c8a3c' : '#459a45';
+}
+function drawField(s) {
+  const cam = camAt(s.arc);
+  const hx = Math.cos(cam.phi), hy = Math.sin(cam.phi), nx = -hy, ny = hx;
+  const gu = Math.hypot(hx, nx/FKY), gv = Math.hypot(hy, ny/FKY);
+
+  for (let y=156; y<250; y+=2) {
+    const dep = (250 - (y+1)) / FKY;
+    let runX = 0, runC = null;
+    for (let x=0; x<=W; x+=2) {
+      let col = null;
+      if (x < W) {
+        const fwd = (x+1) - 80;
+        col = fieldColor(cam.x + hx*fwd + nx*dep, cam.y + hy*fwd + ny*dep, gu, gv, fwd, y, s.arc);
+      }
+      if (col !== runC) { if (runC) R(runC, runX, y, x-runX, 2); runC = col; runX = x; }
+    }
+  }
+
+  const proj = (u, v) => {
+    const dx = u - cam.x, dy = v - cam.y;
+    return { x: 80 + dx*hx + dy*hy, y: 250 - (-dx*hy + dy*hx)*FKY };
+  };
+  const BW = 60, CH = 26, UH = 42;
+  [0, FL].forEach(ue => {
+    const b = proj(ue, FW/2), l = proj(ue, FW/2 - BW/2), r = proj(ue, FW/2 + BW/2);
+    if (b.y < 158 || b.x < -80 || b.x > W+80) return;
+    R('#ffd24a', b.x-1, b.y-CH, 3, CH);
+    pxLine(l.x, l.y-CH, r.x, r.y-CH, '#ffd24a');
+    R('#ffd24a', l.x-1, l.y-CH-UH, 3, UH);
+    R('#e8bf3a', r.x-1, r.y-CH-UH, 3, UH);
+  });
+}
+
+function tent(cx, white) {
+  const col = white ? '#f4f4f4' : '#d32f2f';
+  for (let r=0; r<8; r++) {
+    const w = 20 + r*10;
+    R(col, cx - w/2, 186 + r*4, w, 4);
+  }
+  if (white) R('#d32f2f', cx-45, 214, 90, 4);
+  R('#555555', cx-42, 218, 3, 22);
+  R('#555555', cx+39, 218, 3, 22);
+  R('#6e747a', cx-26, 233, 3, 8);
+  R('#6e747a', cx+23, 233, 3, 8);
+  R('#c9ced6', cx-30, 228, 60, 5);
+  R('#c62828', cx+30, 232, 14, 9);
+  R('#f4f4f4', cx+29, 230, 16, 3);
+}
+function drawGamedayBg(s) {
+  const t = s.t, sp = s.speed * BG_SPEED;
+  const g = ctx.createLinearGradient(0,0,0,160);
+  g.addColorStop(0,'#78b8e8'); g.addColorStop(1,'#e6f2f8');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+
+  const co = (t*sp*0.03) % 1000;
+  [[80,36],[430,58],[770,28]].forEach(([cx,cy]) => {
+    for (let k=0; k<2; k++) {
+      const x = cx + k*1000 - co;
+      R('#ffffff', x, cy+6, 70, 10);
+      R('#ffffff', x+10, cy, 36, 10);
+    }
+  });
+
+  drawStadium(s);
+  drawField(s);
+
+  const to = t*sp*0.65;
+  const t0 = Math.floor(to/420);
+  for (let k=t0-1; k<=t0+3; k++) {
+    const cx = k*420 + 80 - to;
+    if (cx > -60 && cx < W+60) tent(cx, ((k%2)+2)%2 === 1);
+  }
+}
+function drawGamedayGround(s) {
+  const off = s.t * s.speed;
+  R('#4e5157', 0, GROUND, W, H-GROUND);
+  R('#8a8d92', 0, GROUND, W, 4);
+  const go = off % 90;
+  for (let x=-90; x<W+90; x+=90) R('#e8e8e8', x - go, GROUND+8, 3, 38);
+  const lo = off % 150;
+  for (let x=-150; x<W+150; x+=150) {
+    const j = ((Math.round(x/150)%3)+3)%3;
+    R('#d32f2f', x - lo + 30 + j*17, GROUND+20 + j*8, 5, 6);
+    R('#f4f4f4', x - lo + 30 + j*17, GROUND+20 + j*8, 5, 2);
+  }
+  const po = off % 120;
+  for (let x=-120; x<W+120; x+=40) {
+    const j = ((Math.round(x/40)%3)+3)%3;
+    R('#3e4146', x - po + j*11, GROUND+10 + j*10, 6, 3);
+  }
+}
+
+/* #####################################################################
+   THEME 5: CATTLE COUNTRY (Sandhills)
+   ##################################################################### */
+const HUD_CATTLE = { fill:'#f1e2bd', border:'#5a3a1e', ink:'#3a2410', accent:'#a3321a' };
+/* BALE and roundBale() are shared with the Barn theme */
+
+const ANGUS_BODY = [
+  "..W.................",
+  ".KKK......kkkkkk....",
+  "KKKKK.KKKKKKKKKKKK..",
+  "KKEKKKKKKKKKKKKKKKKK",
+  "NNKKKKKKKKKKKKKKKKKK",
+  "NN.KKKKKKKKKKKKKKKKK",
+  "...KKKKKKKKKKKKKKK..",
+  "...KKKKKKKKKKKKKKK.."
+];
+const ANGUS_LEGS = [
+  ["...KK.KK....KK.KK...","...KK.KK....KK.KK...","...HH.HH....HH.HH..."],
+  ["..KK..KK...KK..KK...","..KK..KK...KK..KK...","..HH..HH...HH..HH..."]
+];
+const ANGUS = ANGUS_LEGS.map(l => fit(ANGUS_BODY.concat(l),20));
+const ANGUS_PAL = { K:'#1f1f1f', k:'#3d3d3d', W:'#e8e0d0', E:'#d0d0d0', N:'#6b5555', H:'#2a2018' };
+const HEREFORD = ANGUS.map(f => f.map((r,j) => (j>=1 && j<=5)
+  ? [...r].map((c,i) => (c==='K' && i<5) ? 'F' : c).join('') : r));
+const HEREFORD_PAL = { K:'#a2522a', k:'#b8662c', F:'#f2ead8', W:'#e8e0d0', E:'#222222', N:'#d9a0a0', H:'#4a2e1a' };
+
+const CALF_BODY = [
+  ".C..........",
+  "CCC.CCCCCC..",
+  "CCCCCCCCCCC.",
+  "CECCCCCCCCCC",
+  "NNCCCCCCCCC.",
+  "NN.CCCCCCCC."
+];
+const CALF_LEGS = [
+  ["..C.C...C.C.","..C.C...C.C.","..H.H...H.H."],
+  ["..C..C.C..C.","..C..C.C..C.","..H..H.H..H."]
+];
+const CALF = CALF_LEGS.map(l => fit(CALF_BODY.concat(l),12));
+const CALF_PAL = { C:'#7a4a22', E:'#222222', N:'#d9a0a0', H:'#2a2018' };
+
+const DOG = fit([
+  "..PPPP..",
+  ".PPPPPP.",
+  ".PKPPKP.",
+  ".PPppPP.",
+  "..PPPP..",
+  ".PPPPPP.",
+  "PPpppPPP",
+  "PPpppPPP",
+  ".PpppPP.",
+  ".PP..PP."
+],8);
+const DOG_PAL = { P:'#a67c45', p:'#d8bf8f', K:'#1a1a1a' };
+
+const MAGPIE = [
+  fit([
+    "........KK....",
+    ".......KKK....",
+    "..KK..KKKK....",
+    ".KKKKKWWKKBBBB",
+    "OKEKKWWWWKBBBB",
+    "..KKKKWWKK.BBB",
+    "....KK..KK....",
+    ".............."
+  ],14),
+  fit([
+    "..............",
+    "..............",
+    "..KK..........",
+    ".KKKKKKKKKBBBB",
+    "OKEKKWWWWKBBBB",
+    "..KKKWWWWKKBBB",
+    "....KKKKKK....",
+    ".....KKKK....."
+  ],14)
+];
+const MAGPIE_PAL = { K:'#1a1a1a', W:'#f4f4f4', B:'#2a6a7a', O:'#111111', E:'#e8e8e8' };
+
+const HAWK_TAIL = [
+  "YKBBBLLLLLBBBBBRRRR.",
+  "..BBBBLLLLBBBBBRRRR.",
+  "....BBBBBBBBB......."
+];
+const HAWK = [
+  fit(["......BBBBBB........","...BBBBBBBBBBBBB....","BBBBBBBBBBBBBBBBBB.."].concat(HAWK_TAIL),20),
+  fit(["....BB........BB....","...BBBB......BBBB...","..BBBBBBBBBBBBBBBB.."].concat(HAWK_TAIL),20)
+];
+const HAWK_PAL = { B:'#5e4426', L:'#e0cfa8', R:'#b5532a', Y:'#e8b830', K:'#2a1a12' };
+
+function brandSign(o) {
+  const bw = 69, bh = 43, x = o.x, y = o.y - o.h;
+  R('#5e3a18', x + Math.round(bw/2) - 3, y + bh, 7, 14);
+  R('#5e3a18', x, y, bw, bh);
+  R('#f4ecd0', x+3, y+3, bw-6, bh-6);
+  ptext('BRAND', x + Math.round((bw-57)/2), y+6,  3, '#8e1b1b');
+  ptext('LINE',  x + Math.round((bw-45)/2), y+23, 3, '#8e1b1b');
+}
+function drawTank(o) {
+  const x = o.x, y = o.y;
+  R('#7d8a96', x, y-24, 56, 24);
+  R('#aab4be', x, y-26, 56, 4);
+  R('#3f86b0', x+4, y-24, 48, 3);
+  [14,28,42].forEach(dx => R('#6a7680', x+dx, y-20, 2, 20));
+  R('#4e5862', x, y-3, 56, 3);
+}
+function drawFence(o) {
+  const x = o.x, y = o.y;
+  R('#6b4a2a', x, y-38, 6, 38);
+  R('#6b4a2a', x+48, y-38, 6, 38);
+  [32,22,12].forEach(dy => {
+    R('#8a8f98', x+6, y-dy, 42, 2);
+    for (let i=0;i<4;i++) R('#c9ced6', x+12+i*10, y-dy-1, 2, 4);
+  });
+}
+function drawGuard(o) {
+  const x = o.x, y = o.y, w = o.w;
+  R('#9a9a9a', x-8, y-4, 8, 6);
+  R('#9a9a9a', x+w, y-4, 8, 6);
+  R('#0d0907', x, y, w, 16);
+  for (let i=0;i<w;i+=10) {
+    R('#b6bcc2', x+i+2, y-3, 6, 4);
+    R('#6e747a', x+i+2, y+1, 6, 1);
+  }
+}
+function drawWeed(o, s) {
+  const cx = o.x + 16, cy = o.y - 16;
+  disc(cx, cy, 16, '#c9a96e');
+  for (let k=0;k<6;k++) {
+    const a = s.t*0.2 + k*Math.PI/3;
+    for (let r=3;r<=14;r+=3) R('#6e5230', cx+Math.cos(a)*r-1, cy+Math.sin(a)*r-1, 3, 3);
+  }
+  for (let k=0;k<10;k++) {
+    const a = -s.t*0.15 + k*Math.PI/5;
+    R('#8a6a3a', cx+Math.cos(a)*15-1, cy+Math.sin(a)*15-1, 2, 2);
+  }
+}
+function tickWeed(o) {
+  o.vy += 0.6; o.y += o.vy;
+  if (o.y >= GROUND) { o.y = GROUND; o.vy = -8; }
+}
+const cowFrame = s => Math.floor(s.t/8) % 2;
+
+const OBST_SANDHILLS = {
+  angus:    { w:60, h:33,
+              draw:(o,s) => sprite(ANGUS[cowFrame(s)], ANGUS_PAL, o.x, o.y-33, 3),
+              boxes:o => [{ x:o.x+4, y:o.y-o.h+6, w:o.w-8, h:o.h-6 }] },
+  hereford: { w:60, h:33,
+              draw:(o,s) => sprite(HEREFORD[cowFrame(s)], HEREFORD_PAL, o.x, o.y-33, 3),
+              boxes:o => [{ x:o.x+4, y:o.y-o.h+6, w:o.w-8, h:o.h-6 }] },
+  calf:     { w:36, h:27,
+              draw:(o,s) => sprite(CALF[cowFrame(s)], CALF_PAL, o.x, o.y-27, 3),
+              boxes:o => [{ x:o.x+4, y:o.y-o.h+6, w:o.w-8, h:o.h-6 }] },
+  pair:     { w:100, h:33,
+              draw:(o,s) => {
+                sprite(HEREFORD[cowFrame(s)], HEREFORD_PAL, o.x, o.y-33, 3);
+                sprite(CALF[cowFrame(s)], CALF_PAL, o.x+64, o.y-27, 3);
+              },
+              boxes:o => [ { x:o.x+4, y:o.y-27, w:52, h:27 }, { x:o.x+68, y:o.y-21, w:28, h:21 } ] },
+  bale:     { w:BALE, h:BALE, draw:o => roundBale(o.x, o.y-BALE, BALE),
+              boxes:o => [{ x:o.x+7, y:o.y-BALE+8, w:BALE-14, h:BALE-8 }] },
+  bales2:   { w:2*BALE, h:BALE,
+              draw:o => { roundBale(o.x, o.y-BALE, BALE); roundBale(o.x+BALE, o.y-BALE, BALE); },
+              boxes:o => [{ x:o.x+6, y:o.y-BALE+8, w:2*BALE-12, h:BALE-8 }] },
+  brand:    { w:69, h:57, draw:brandSign,
+              boxes:o => [ { x:o.x+3, y:o.y-o.h+3, w:o.w-6, h:40 }, { x:o.x+31, y:o.y-14, w:7, h:14 } ] },
+  tank:     { w:56, h:26, draw:drawTank,
+              boxes:o => [{ x:o.x+2, y:o.y-24, w:52, h:24 }] },
+  fence:    { w:54, h:38, draw:drawFence,
+              boxes:o => [{ x:o.x+2, y:o.y-o.h+2, w:o.w-4, h:o.h-2 }] },
+  guard:    { w:72, h:16, draw:drawGuard,
+              boxes:o => [{ x:o.x+10, y:o.y-4, w:o.w-20, h:12 }] },
+  weed:     { w:32, h:32, spd:1.1, tick:tickWeed, draw:drawWeed,
+              boxes:o => [{ x:o.x+5, y:o.y-o.h+5, w:o.w-10, h:o.h-10 }] },
+  dog:      { w:24, h:30,
+              draw:o => sprite(DOG, DOG_PAL, o.x, o.y-30, 3),
+              boxes:o => [{ x:o.x+3, y:o.y-o.h+3, w:o.w-6, h:o.h-3 }] },
+  magpie:   { w:42, h:24,
+              draw:(o,s) => sprite(MAGPIE[Math.floor(s.t/6) % 2], MAGPIE_PAL, o.x, o.y-24, 3),
+              boxes:o => [{ x:o.x+4, y:o.y-o.h+4, w:o.w-8, h:o.h-8 }] },
+  hawk:     { w:60, h:18,
+              draw:(o,s) => sprite(HAWK[Math.floor(s.t/12) % 2], HAWK_PAL, o.x, o.y-18, 3),
+              boxes:o => [{ x:o.x+4, y:o.y-o.h+3, w:o.w-8, h:o.h-6 }] }
+};
+const SPAWN_SANDHILLS = [
+  { id:'angus',    min:0,   n:2 },
+  { id:'hereford', min:0,   n:1 },
+  { id:'calf',     min:0,   n:1 },
+  { id:'bale',     min:0,   n:1 },
+  { id:'brand',    min:0,   n:2 },
+  { id:'tank',     min:0,   n:1 },
+  { id:'guard',    min:0,   n:1 },
+  { id:'dog',      min:0,   n:1 },
+  { id:'fence',    min:50,  n:1 },
+  { id:'bales2',   min:100, n:1 },
+  { id:'weed',     min:100, n:1 },
+  { id:'pair',     min:200, n:1 }
+];
+const AIR_SANDHILLS = [
+  { id:'magpie', min:150 },
+  { id:'hawk',   min:250 }
+];
+
+/* background */
+const hillY = (x, off, base, amp) =>
+  base + Math.sin((x+off)/70)*amp + Math.sin((x+off)/23)*amp*0.25;
+function drawHills(off, base, amp, col, crest) {
+  for (let x=0; x<W; x+=4) {
+    const y = Math.round(hillY(x, off, base, amp));
+    R(col, x, y, 4, H-y);
+    R(crest, x, y, 4, 2);
+  }
+}
+function windmill(x, base, t) {
+  const cy = base - 78, tw = '#5d646c';
+  for (let i=0; i<18; i++) {
+    const y = base - (i+1)*4, half = Math.round(11 - i*0.4);
+    R(tw, x-half, y, 2, 4);
+    R(tw, x+half-2, y, 2, 4);
+    if (i%3 === 0) R(tw, x-half, y+1, half*2, 2);
+  }
+  R('#8a9098', x+4, cy-1, 24, 2);
+  R('#8a9098', x+24, cy-6, 8, 10);
+  for (let k=0; k<12; k++) {
+    const a = t*0.07 + k*Math.PI/6;
+    for (let r=5; r<=20; r+=3) R('#c9ced6', x+Math.cos(a)*r-1, cy+Math.sin(a)*r-1, 3, 3);
+  }
+  disc(x, cy, 3, '#8a9098');
+}
+function drawSandhillsBg(s) {
+  const t = s.t, sp = s.speed * BG_SPEED;
+  const g = ctx.createLinearGradient(0,0,0,175);
+  g.addColorStop(0,'#6fb0de'); g.addColorStop(1,'#f8d9a2');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+
+  disc(690, 118, 22, '#ffcf7a');
+  disc(690, 118, 15, '#ffe9a8');
+
+  const co = (t*sp*0.04) % 1000;
+  [[60,38],[420,64],[760,30]].forEach(([cx,cy]) => {
+    for (let k=0; k<2; k++) {
+      const x = cx + k*1000 - co;
+      R('#fff4dc', x, cy, 90, 4);
+      R('#fff4dc', x+20, cy+4, 60, 4);
+      R('#f6dcae', x+10, cy+8, 40, 2);
+    }
+  });
+
+  drawHills(t*sp*0.05, 152, 14, '#b2b47a', '#c4c68c');
+
+  const wo = (t*sp*0.1) % 1100;
+  for (let k=0; k<2; k++) {
+    const x = 520 + k*1100 - wo;
+    if (x > -40 && x < W+40) windmill(x, 178, t);
+  }
+
+  const mo = t*sp*0.12;
+  drawHills(mo, 182, 10, '#8fa04c', '#a3b45c');
+  for (let k=0; k<4; k++) {
+    const sx = ((((k*230 + 60) - mo) % 920) + 920) % 920 - 40;
+    if (sx > -30 && sx < W+10) {
+      const y = Math.round(hillY(sx, mo, 182, 10));
+      sprite(ANGUS[0], ANGUS_PAL, sx, y-10, 1);
+    }
+  }
+
+  const fo = (t*sp*0.4) % 48;
+  R('#8a8f98', 0, 208, W, 1);
+  R('#8a8f98', 0, 218, W, 1);
+  for (let x=-48; x<W+48; x+=48) R('#6b4a2a', x-fo, 200, 3, 34);
+
+  drawHills(t*sp*0.3, 238, 4, '#7a8c3a', '#8da048');
+}
+function drawSandhillsGround(s) {
+  const off = s.t * s.speed;
+  R('#c2a066', 0, GROUND, W, H-GROUND);
+  R('#a8854a', 0, GROUND, W, 4);
+  R('#a8854a', 0, GROUND+14, W, 3);
+  R('#a8854a', 0, GROUND+32, W, 3);
+  const go = off % 120;
+  for (let x=-120; x<W+120; x+=40) {
+    const j = ((Math.round(x/40)%3)+3)%3;
+    R('#d6b87e', x - go + j*11, GROUND+8 + j*8, 6, 3);
+  }
+  const to = off % 60;
+  for (let x=-60; x<W+60; x+=60) {
+    R('#6f7f2e', x - to, GROUND-8, 2, 8);
+    R('#6f7f2e', x - to + 4, GROUND-12, 2, 12);
+    R('#6f7f2e', x - to + 8, GROUND-6, 2, 6);
+  }
+}
+
 /* ====================== theme selection ====================== */
 const THEMES = {
-  chamber: { name:'Unicameral Cat Dash',   hud:HUD_CHAMBER, obst:OBST_CHAMBER, spawn:SPAWN_CHAMBER, air:AIR_CHAMBER,
-             draw:s => drawChamber(s) },
-  omaha:   { name:'Omaha Street Cat Dash', hud:HUD_OMAHA,   obst:OBST_OMAHA,   spawn:SPAWN_OMAHA,   air:AIR_OMAHA,
-             draw:s => { drawStreet(s); drawStreetGround(s); } },
-  corn:    { name:'Barn Cat Dash',         hud:HUD_CORN,    obst:OBST_CORN,    spawn:SPAWN_CORN,    air:AIR_CORN,
-             draw:s => { drawCornBg(s); drawCornGround(s); } }
+  chamber:   { name:'Unicameral Cat Dash',     hud:HUD_CHAMBER, obst:OBST_CHAMBER,   spawn:SPAWN_CHAMBER,   air:AIR_CHAMBER,
+               hiKey:'dashHi', draw:s => drawChamber(s) },
+  omaha:     { name:'Omaha Street Cat Dash',   hud:HUD_OMAHA,   obst:OBST_OMAHA,     spawn:SPAWN_OMAHA,     air:AIR_OMAHA,
+               hiKey:'dashHi', draw:s => { drawStreet(s); drawStreetGround(s); } },
+  corn:      { name:'Barn Cat Dash',           hud:HUD_CORN,    obst:OBST_CORN,      spawn:SPAWN_CORN,      air:AIR_CORN,
+               hiKey:'dashHi', draw:s => { drawCornBg(s); drawCornGround(s); } },
+  gameday:   { name:'Gameday Cat Dash',        hud:HUD_GAME,    obst:OBST_GAMEDAY,   spawn:SPAWN_GAMEDAY,   air:AIR_GAMEDAY,
+               airHeights:[GROUND-4, GROUND-80, GROUND-175], laneWeights:LANE_WEIGHTS_GAMEDAY,
+               cat:CAT_JERSEY, hiKey:'dashHiGamedayPts', scoreOf:s => s.pts,
+               init:s => Object.assign(s, { pts:0, nextPts:PTS_EVERY, arc:450, nextBalloon:200, fx:[], fw:0 }),
+               always:s => { s.arc += s.speed * BG_SPEED * 0.3; },
+               step:gamedayStep, afterSpawn:gamedayBalloon,
+               drawFx:s => s.fx.forEach(f => R(f.c, f.x, f.y, f.life > 12 ? 3 : 2, f.life > 12 ? 3 : 2)),
+               draw:s => { drawGamedayBg(s); drawGamedayGround(s); } },
+  sandhills: { name:'Cattle Country Cat Dash', hud:HUD_CATTLE,  obst:OBST_SANDHILLS, spawn:SPAWN_SANDHILLS, air:AIR_SANDHILLS,
+               hiKey:'dashHiCattle', draw:s => { drawSandhillsBg(s); drawSandhillsGround(s); } }
 };
+const THEME_DEFAULTS = { airHeights:AIR_HEIGHTS_STD, laneWeights:null, cat:CAT_PLAIN,
+                         scoreOf:s => Math.floor(s.score) };
 const THEME_KEYS = Object.keys(THEMES);
 const forced = new URLSearchParams(location.search).get('theme');
-const T = THEMES[forced] || THEMES[THEME_KEYS[Math.floor(Math.random()*THEME_KEYS.length)]];
+const themeKey = Object.prototype.hasOwnProperty.call(THEMES, forced) ? forced
+               : THEME_KEYS[Math.floor(Math.random()*THEME_KEYS.length)];
+const T = Object.assign({}, THEME_DEFAULTS, THEMES[themeKey]);
 const OBST = T.obst;
 document.title = T.name;
 
+/* ---- Gameday-only rules ---- */
+function burst() {
+  const cx = 150 + Math.random()*600, cy = 25 + Math.random()*30;
+  const cols = ['#d32f2f','#f4f4f4','#ffd24a'];
+  const col = cols[Math.floor(Math.random()*cols.length)];
+  for (let i=0; i<28; i++) {
+    const a = i/28*Math.PI*2, sp = 1 + Math.random()*1.6;
+    state.fx.push({ x:cx, y:cy, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp, life:45, c:col });
+  }
+}
+function gamedayStep(s) {
+  while (s.score >= s.nextPts) { s.pts += footballPoints(); s.nextPts += PTS_EVERY; }
+  const lvl = Math.floor(s.score / FIREWORK_EVERY);
+  if (lvl > s.fw) { s.fw = lvl; burst(); }
+  s.fx.forEach(f => { f.x += f.vx; f.y += f.vy; f.vy += 0.04; f.life--; });
+  s.fx = s.fx.filter(f => f.life > 0);
+}
+function gamedayBalloon(s) {   // separate high-lane balloon timer
+  if (s.score >= 100 && --s.nextBalloon <= 0) {
+    const b = mk('balloon', W+20, T.airHeights[2]);
+    b.bob = true; b.y0 = b.y; b.ph = Math.random()*6.28;
+    s.obstacles.push(b);
+    s.nextBalloon = 90 + Math.random()*150;
+  }
+}
+
 /* ====================== game state ====================== */
+function loadHi() { try { return +localStorage.getItem(T.hiKey) || 0; } catch (e) { return 0; } }
+function saveHi(v) { try { localStorage.setItem(T.hiKey, v); } catch (e) {} }
 const mk = (id,x,y) => ({ id, x, y, w:OBST[id].w, h:OBST[id].h, vy:0 });
-let state, hi = +localStorage.getItem('dashHi') || 0;
-let bag = [];
+let state, hi = loadHi();
+let bag = [], lastLane = -1;
 
 function reset() {
-  bag = [];
+  bag = []; lastLane = -1;
   state = {
     running:false, over:false, t:0, score:0, speed:6,
     nextSpawn:60, obstacles:[],
     p:{ x:80, y:GROUND, w:48, h:33, vy:0, duck:false, onGround:true }
   };
+  if (T.init) T.init(state);
 }
 reset();
 
@@ -982,11 +1721,22 @@ function nextObstacle() {
   }
   return bag.pop();
 }
+function pickLane() {
+  const wts = T.laneWeights;
+  if (!wts) return Math.floor(Math.random()*T.airHeights.length);   // uniform, as before
+  let lane;
+  do {                                                               // weighted, avoids repeating the last lane
+    let r = Math.random(); lane = 0;
+    while (lane < 2 && r >= wts[lane]) { r -= wts[lane]; lane++; }
+  } while (lane === lastLane && Math.random() < 0.6);
+  lastLane = lane;
+  return lane;
+}
 function spawn() {
   const air = T.air.filter(a => state.score >= a.min);
   if (air.length && Math.random() < 0.25) {
-    const lane = Math.floor(Math.random()*AIR_HEIGHTS.length);
-    const y = AIR_HEIGHTS[lane];
+    const lane = pickLane();
+    const y = T.airHeights[lane];
     const a = air[Math.floor(Math.random()*air.length)];
     const o = mk(a.id, W+20, y);
     if (lane === 2) { o.bob = true; o.y0 = y; o.ph = Math.random()*6.28; }
@@ -1005,16 +1755,19 @@ const hit = (a,b) => a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y;
 
 function update() {
   state.t++;
+  if (T.always) T.always(state);
   if (!state.running || state.over) return;
   const s = state, p = s.p;
   s.speed = Math.min(14, 6 + s.score / 400);
   s.score += s.speed * 0.15;
+  if (T.step) T.step(s);
 
   p.vy += 0.75; p.y += p.vy;
   if (p.y >= GROUND) { p.y = GROUND; p.vy = 0; p.onGround = true; }
   if (p.duck && !p.onGround) p.vy += 0.8;
 
   if (--s.nextSpawn <= 0) spawn();
+  if (T.afterSpawn) T.afterSpawn(s);
   s.obstacles.forEach(o => {
     const d = OBST[o.id];
     o.x -= s.speed * (d.spd || 1);
@@ -1026,18 +1779,20 @@ function update() {
   const hb = hitbox(p);
   if (s.obstacles.some(o => OBST[o.id].boxes(o).some(b => hit(hb, b)))) {
     s.over = true; s.t = 0;
-    if (s.score > hi) { hi = Math.floor(s.score); localStorage.setItem('dashHi', hi); }
+    const v = T.scoreOf(s);
+    if (v > hi) { hi = v; saveHi(hi); }
   }
 }
 
 /* ====================== main draw ====================== */
 function draw() {
   const s = state;
-  T.draw(s);
+  T.draw(s);                       // background + ground
+  if (T.drawFx) T.drawFx(s);       // fireworks (Gameday)
   s.obstacles.forEach(o => OBST[o.id].draw(o, s));
   drawPlayer(s.p, s.t);
 
-  const score = 'HI ' + String(hi).padStart(5,'0') + '  ' + String(Math.floor(s.score)).padStart(5,'0');
+  const score = 'HI ' + String(hi).padStart(5,'0') + '  ' + String(T.scoreOf(s)).padStart(5,'0');
   const sw = score.length*12 - 3;
   plate(W-16-sw-14, 10, sw+14, 29);
   ptext(score, W-16-7, 17, 3, T.hud.ink, 'right');
@@ -1054,7 +1809,17 @@ function draw() {
   }
 }
 
-(function loop(){ update(); draw(); requestAnimationFrame(loop); })();
+/* fixed 60 updates per second regardless of screen refresh rate */
+const STEP = 1000/60;
+let last = performance.now(), acc = 0;
+function loop(now) {
+  acc += Math.min(100, now - last);
+  last = now;
+  while (acc >= STEP) { update(); acc -= STEP; }
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
 </script>
 </body>
 </html>
