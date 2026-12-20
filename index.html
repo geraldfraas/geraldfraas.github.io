@@ -10,7 +10,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 })(window,document,'script','dataLayer','GTM-58H94WWH');</script>
 <!-- End Google Tag Manager -->
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Browser tools for reading and comparing legislative bill drafts. They run entirely in your browser; your PDFs are never uploaded.">
+<meta name="description" content="Browser tools for reading, comparing and counting votes on legislative bills. They run entirely in your browser; nothing is uploaded.">
 <title>Cameron's Toolkit - bill tools</title>
 <style>
 :root{--bg:#f3f4f6;--panel:#fff;--line:#d5d9e0;--fg:#1a2230;--muted:#5b6676;--accent:#1f4e8c}
@@ -29,6 +29,8 @@ ul{list-style:none;margin:24px 0;padding:0;display:grid;gap:12px}
 li{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 li a{font-weight:600;font-size:18px}
 li p{margin:4px 0 0;color:var(--muted);font-size:15px}
+.name{font-weight:600;font-size:18px}
+.badge{display:inline-block;margin-left:8px;padding:1px 8px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:12px;font-weight:600;vertical-align:2px}
 a{color:var(--accent)}
 .photo-link{display:block;width:45%;max-width:100%;margin:32px auto 0;border-radius:10px}
 .photo{display:block;width:100%;height:auto;border-radius:10px}
@@ -44,14 +46,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <h1>Cameron's Toolkit</h1>
 <button id="theme" class="theme-btn" type="button" aria-label="Switch color theme">Night mode</button>
 </div>
-<p>Two free tools for working with legislative bill drafts. Both run entirely in your browser. Your PDFs stay on your computer and nothing is uploaded.</p>
+<p>Free tools for working with legislative bills. They run entirely in your browser. Your PDFs and your notes stay on your computer and nothing is uploaded.</p>
 <ul>
 <li><a href="https://compare.cameronstoolkit.com/">Bill Compare</a>
 <p>Compare two drafts of a bill, or see what an amendment changes, side by side.</p></li>
 <li><a href="https://redline.cameronstoolkit.com/">NERedliner</a>
 <p>Open a bill or amendment PDF, mark it up with underline and strike-through, and save a redlined PDF with detailed summary of changes (on the last page of the new PDF).</p></li>
+<li><span class="name">Whip Sheet</span><span class="badge">In development</span>
+<p>Keep a running count of where each of the 49 senators stands on a bill and compare it to the votes needed. Counts are saved only in your browser.</p></li>
 </ul>
-<p class="muted">Source code for both tools is public at <a href="https://github.com/geraldfraas">github.com</a>. Neither tool asks for personal information, accounts or downloads of software.</p>
+<p class="muted">Source code for the tools is public at <a href="https://github.com/geraldfraas">github.com</a>. None of the tools asks for personal information, accounts or downloads of software.</p>
 <a class="photo-link" href="cat-dash/" aria-label="Play Cat Dash"><img class="photo" src="cameron.JPG" alt="Cameron"></a>
 </main>
 <script>
