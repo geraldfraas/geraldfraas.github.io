@@ -13,29 +13,40 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <meta name="description" content="Browser tools for reading, comparing and counting votes on legislative bills. They run entirely in your browser; nothing is uploaded.">
 <title>Cameron's Toolkit - bill tools</title>
 <style>
-:root{--bg:#f3f4f6;--panel:#fff;--line:#d5d9e0;--fg:#1a2230;--muted:#5b6676;--accent:#1f4e8c}
-:root[data-theme="dark"]{--bg:#15181d;--panel:#1e232b;--line:#343b46;--fg:#e6e9ef;--muted:#99a3b3;--accent:#6ea2e8}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15181d;--panel:#1e232b;--line:#343b46;--fg:#e6e9ef;--muted:#99a3b3;--accent:#6ea2e8}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-main{max-width:640px;margin:0 auto;padding:40px 16px}
-.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px}
-h1{margin:0;font-size:26px}
-.theme-btn{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 12px;font:14px/1.2 inherit;cursor:pointer}
-.theme-btn:hover{border-color:var(--accent)}
-p{margin:0 0 16px}
-.muted{color:var(--muted);font-size:14px}
-ul{list-style:none;margin:24px 0;padding:0;display:grid;gap:12px}
-li{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-li a{font-weight:600;font-size:18px}
-li p{margin:4px 0 0;color:var(--muted);font-size:15px}
-.badge{display:inline-block;margin-left:8px;padding:1px 8px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:12px;font-weight:600;vertical-align:2px}
-a{color:var(--accent)}
-.actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:24px 0 0}
-.btn{display:inline-block;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:7px 14px;font-size:14px;line-height:20px;text-decoration:none}
-.btn:hover{border-color:var(--accent)}
+/* Look based on the Tactile theme for GitHub Pages (pages-themes/tactile, CC0), with a dark variant. */
+:root{color-scheme:light;--base:#e7e7e7;--blend:normal;--text:#5f5f5f;--shade:rgba(255,255,255,.8);--head:#303030;--sub:#8a8a8a;--link:#d5000d;--link-h:#b5000b;--foot:#666;--foot-link:#444;--pill-a:#fdfdfd;--pill-b:#f2f2f2;--pill-top:#cbcbcb;--pill-line:#b7b7b7;--pill-bot:#b3b3b3;--pill-hover:#999;--pill-text:#303030;--pill-shadow:#e8e8e8;--glow:url(assets/images/highlight-bg.jpg) 50% 0 no-repeat;--rule:url(assets/images/hr.png) 50% 0 no-repeat;--frule:url(assets/images/hr.png) 0 0 no-repeat}
+:root[data-theme="dark"]{color-scheme:dark;--base:#24272c;--blend:multiply;--text:#b5bac2;--shade:rgba(0,0,0,.6);--head:#f2f2f2;--sub:#8f95a0;--link:#ff6b73;--link-h:#ff8c92;--foot:#8f959f;--foot-link:#b5bac2;--pill-a:#3a3e45;--pill-b:#2f3238;--pill-top:#555a63;--pill-line:#4a4f57;--pill-bot:#41454c;--pill-hover:#7a808a;--pill-text:#eceff3;--pill-shadow:rgba(0,0,0,.45);--glow:radial-gradient(ellipse 520px 300px at 50% 130px,rgba(255,255,255,.08),rgba(255,255,255,0)) no-repeat;--rule:linear-gradient(to right,rgba(255,255,255,0),rgba(255,255,255,.2),rgba(255,255,255,0)) 50% 0/669px 1px no-repeat;--frule:linear-gradient(to right,rgba(255,255,255,.2),rgba(255,255,255,0)) 0 0/669px 1px no-repeat}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--base:#24272c;--blend:multiply;--text:#b5bac2;--shade:rgba(0,0,0,.6);--head:#f2f2f2;--sub:#8f95a0;--link:#ff6b73;--link-h:#ff8c92;--foot:#8f959f;--foot-link:#b5bac2;--pill-a:#3a3e45;--pill-b:#2f3238;--pill-top:#555a63;--pill-line:#4a4f57;--pill-bot:#41454c;--pill-hover:#7a808a;--pill-text:#eceff3;--pill-shadow:rgba(0,0,0,.45);--glow:radial-gradient(ellipse 520px 300px at 50% 130px,rgba(255,255,255,.08),rgba(255,255,255,0)) no-repeat;--rule:linear-gradient(to right,rgba(255,255,255,0),rgba(255,255,255,.2),rgba(255,255,255,0)) 50% 0/669px 1px no-repeat;--frule:linear-gradient(to right,rgba(255,255,255,.2),rgba(255,255,255,0)) 0 0/669px 1px no-repeat}}
+html,body,h1,h2,h3,p,ul,footer,header,section{margin:0;padding:0}
+body{font:1em/1.5 'Helvetica Neue',Helvetica,Arial,sans-serif;color:var(--text);text-shadow:0 1px 0 var(--shade);background:var(--base) url(assets/images/body-bg.png) 0 0 repeat;background-blend-mode:var(--blend)}
+a{color:var(--link);text-decoration:none}
+a:hover{color:var(--link-h)}
+#container{min-height:595px;background:var(--glow)}
+.inner{width:620px;margin:0 auto}
+.bar{padding-top:14px;text-align:right}
+header{padding-top:21px;padding-bottom:25px}
+header h1{font-size:48px;font-weight:900;line-height:1.2;color:var(--head);letter-spacing:-1px}
+header h2{font-size:24px;font-weight:normal;line-height:1.3;color:var(--sub);letter-spacing:-1px}
+hr{height:1px;padding-bottom:1em;margin:1em 0 0;line-height:1px;background:var(--rule);border:none}
+#main_content{padding-top:24px}
+h3{margin-bottom:8px;font-size:18px;font-weight:bold;color:var(--link)}
+p{margin-bottom:20px;font-weight:300}
+.badge{display:inline-block;margin-left:8px;padding:1px 8px;border:1px solid var(--pill-line);border-radius:999px;color:var(--sub);font-size:12px;font-weight:bold;vertical-align:2px}
+.pill{display:inline-block;padding:6px 18px;font:bold 15px/25px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:var(--pill-text);text-shadow:0 1px 0 var(--shade);background:linear-gradient(to top,var(--pill-a) 0%,var(--pill-b) 100%);border:1px solid var(--pill-line);border-top-color:var(--pill-top);border-bottom-color:var(--pill-bot);border-radius:30px;box-shadow:0 1px 5px var(--pill-shadow);cursor:pointer}
+.pill:hover{color:var(--pill-text);border-color:var(--pill-hover)}
+.pill:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.pill.small{padding:2px 14px;font-size:13px;line-height:22px}
+#actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:36px;text-shadow:none}
+#actions .pill{text-shadow:0 1px 0 var(--shade)}
 .photo-link{display:block;width:45%;max-width:100%;margin:32px auto 0;border-radius:10px}
 .photo{display:block;width:100%;height:auto;border-radius:10px}
+footer{padding-top:20px;padding-bottom:30px;margin-top:40px;font-size:13px;color:var(--foot);background:var(--frule)}
+footer p{margin:0;font-weight:normal}
+footer a{color:var(--foot-link);text-decoration:underline}
+footer a:hover{color:var(--head)}
+@media only screen and (max-width:767px){.inner{width:94%}header{padding-bottom:10px}}
+@media only screen and (max-width:479px){header h1{font-size:36px}header h2{font-size:19px}}
+@media print{body{background:#fff;color:#000;text-shadow:none}#container{background:none}.bar,#actions{display:none}}
 </style>
 </head>
 <body>
@@ -43,27 +54,33 @@ a{color:var(--accent)}
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-58H94WWH"
 height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <!-- End Google Tag Manager (noscript) -->
-<main>
-<div class="top">
+<div id="container">
+<div class="inner">
+<div class="bar"><button id="theme" class="pill small" type="button" aria-label="Switch color theme">Night mode</button></div>
+<header>
 <h1>Cameron's Toolkit</h1>
-<button id="theme" class="theme-btn" type="button" aria-label="Switch color theme">Night mode</button>
-</div>
+<h2>Free browser tools for legislative bills</h2>
+</header>
+<hr>
+<section id="main_content">
 <p>Free tools for working with legislative bills. They run entirely in your browser. Your PDFs and your notes stay on your computer and nothing is uploaded.</p>
-<ul>
-<li><a href="https://compare.cameronstoolkit.com/">Bill Compare</a>
-<p>Compare two drafts of a bill, or see what an amendment changes, side by side.</p></li>
-<li><a href="https://redline.cameronstoolkit.com/">NERedliner</a>
-<p>Open a bill or amendment PDF, mark it up with underline and strike-through, and save a redlined PDF with detailed summary of changes (on the last page of the new PDF).</p></li>
-<li><a href="https://whip.cameronstoolkit.com/">Whip Sheet</a>
-<p>Keep a running count of where each of the 49 senators stands on a bill and compare it to the votes needed. Counts are saved only in your browser.</p></li>
-</ul>
-<p class="muted">Source code for the tools is public at <a href="https://github.com/geraldfraas">github.com</a>. None of the tools asks for personal information, accounts or downloads of software.</p>
-<div class="actions">
-<a class="btn" href="mailto:developer@cameronstoolkit.com?subject=Cameron%27s%20Toolkit">Contact</a>
+<h3><a href="https://compare.cameronstoolkit.com/">Bill Compare</a></h3>
+<p>Compare two drafts of a bill, or see what an amendment changes, side by side.</p>
+<h3><a href="https://redline.cameronstoolkit.com/">NERedliner</a></h3>
+<p>Open a bill or amendment PDF, mark it up with underline and strike-through, and save a redlined PDF with detailed summary of changes (on the last page of the new PDF).</p>
+<h3><a href="https://whip.cameronstoolkit.com/">Whip Sheet</a></h3>
+<p>Keep a running count of where each of the 49 senators stands on a bill and compare it to the votes needed. Counts are saved only in your browser.</p>
+</section>
+<section id="actions">
+<a class="pill" href="mailto:developer@cameronstoolkit.com?subject=Cameron%27s%20Toolkit">Contact</a>
 <script type='text/javascript' src='https://storage.ko-fi.com/cdn/widget/Widget_2.js'></script><script type='text/javascript'>kofiwidget2.init('Appropriate Some Funds', '#72a4f2', 'K7R42CSOQA');kofiwidget2.draw();</script>
-</div>
+</section>
 <a class="photo-link" href="cat-dash/" aria-label="Play Cat Dash"><img class="photo" src="cameron.JPG" alt="Cameron"></a>
-</main>
+<footer>
+<p>Source code for the tools is public at <a href="https://github.com/geraldfraas">github.com</a>. None of the tools asks for personal information, accounts or downloads of software.</p>
+</footer>
+</div>
+</div>
 <script>
 (function(){
   var root=document.documentElement,btn=document.getElementById("theme"),mq=window.matchMedia("(prefers-color-scheme: dark)");
