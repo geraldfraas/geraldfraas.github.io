@@ -10,8 +10,9 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 })(window,document,'script','dataLayer','GTM-58H94WWH');</script>
 <!-- End Google Tag Manager -->
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Browser tools for reading, comparing and counting votes on legislative bills. They run entirely in your browser; nothing is uploaded.">
-<title>Cameron's Toolkit - bill tools</title>
+<meta name="description" content="Free browser tools for comparing, redlining and compiling legislative bills and counting votes. No accounts, and your files are not uploaded.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2064%2064%27%3E%3Cstyle%3Eg%7Bfill%3A%23303030%7D%40media%20%28prefers-color-scheme%3Adark%29%7Bg%7Bfill%3A%23f2f2f2%7D%7D%3C/style%3E%3Cg%20transform%3D%27rotate%2814%2032%2032%29%27%3E%3Ccircle%20cx%3D%2712%27%20cy%3D%2729%27%20r%3D%276.5%27/%3E%3Ccircle%20cx%3D%2724%27%20cy%3D%2714.5%27%20r%3D%277%27/%3E%3Ccircle%20cx%3D%2740%27%20cy%3D%2714.5%27%20r%3D%277%27/%3E%3Ccircle%20cx%3D%2752%27%20cy%3D%2729%27%20r%3D%276.5%27/%3E%3Cpath%20d%3D%27M32%2029c-9%200-17%207-17%2015%200%205.5%203.5%208%207.5%208%203.5%200%205.500-2.500%209.500-2.500s6%202.500%209.500%202.500c4%200%207.500-2.500%207.500-8%200-8-8-15-17-15z%27/%3E%3C/g%3E%3C/svg%3E">
+<title>Cameron's Toolkit - Bill Tools</title>
 <style>
 /* Look based on the Tactile theme for GitHub Pages (pages-themes/tactile, CC0), with a dark variant. */
 :root{color-scheme:light;--base:#e7e7e7;--blend:normal;--text:#5f5f5f;--shade:rgba(255,255,255,.8);--head:#303030;--sub:#8a8a8a;--link:#d5000d;--link-h:#b5000b;--foot:#666;--foot-link:#444;--pill-a:#fdfdfd;--pill-b:#f2f2f2;--pill-top:#cbcbcb;--pill-line:#b7b7b7;--pill-bot:#b3b3b3;--pill-hover:#999;--pill-text:#303030;--pill-shadow:#e8e8e8;--glow:url(assets/images/highlight-bg.jpg) 50% 0 no-repeat;--rule:url(assets/images/hr.png) 50% 0 no-repeat;--frule:url(assets/images/hr.png) 0 0 no-repeat}
@@ -57,20 +58,22 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <!-- End Google Tag Manager (noscript) -->
 <div id="container">
 <div class="inner">
-<div class="bar"><button id="theme" class="pill small" type="button" aria-label="Switch color theme">Night mode</button></div>
+<div class="bar"><button id="theme" class="pill small" type="button" aria-label="Switch color theme">Night Mode</button></div>
 <header>
 <h1>Cameron's Toolkit<svg class="paw" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><g fill="currentColor"><circle cx="12" cy="29" r="6.5"/><circle cx="24" cy="14.5" r="7"/><circle cx="40" cy="14.5" r="7"/><circle cx="52" cy="29" r="6.5"/><path d="M32 29c-9 0-17 7-17 15 0 5.5 3.5 8 7.5 8 3.5 0 5.500-2.500 9.500-2.500s6 2.500 9.500 2.500c4 0 7.500-2.500 7.500-8 0-8-8-15-17-15z"/></g></svg></h1>
-<h2>Free browser tools for legislative bills</h2>
+<h2>Free Browser Tools for Legislative Bills</h2>
 </header>
 <hr>
 <section id="main_content">
-<p>Free tools for working with legislative bills. They run entirely in your browser. Your PDFs and your notes stay on your computer and nothing is uploaded.</p>
+<p>Free tools for working with legislative bills. They work in your browser. Your PDFs and your notes stay on your computer and are not uploaded.</p>
 <h3><a href="https://compare.cameronstoolkit.com/">Bill Compare</a></h3>
 <p>Compare two drafts of a bill, or see what an amendment changes, side by side.</p>
 <h3><a href="https://redline.cameronstoolkit.com/">NERedliner</a></h3>
 <p>Open a bill or amendment PDF, mark it up with underline and strike-through, and save a redlined PDF with detailed summary of changes (on the last page of the new PDF).</p>
+<h3><a href="https://packet.cameronstoolkit.com/">Bill Packet</a></h3>
+<p>Collect the bills, statements of intent, committee statements and fiscal notes for a committee hearing into one PDF, with a print friendly option.</p>
 <h3><a href="https://whip.cameronstoolkit.com/">Whip Sheet</a></h3>
-<p>Keep a running count of where each of the 49 senators stands on a bill and compare it to the votes needed. Counts are saved only in your browser.</p>
+<p>Keep a running count of where each of the 49 senators stands on a bill and compare it to the votes needed.</p>
 </section>
 <section id="actions">
 <a class="pill" href="mailto:developer@cameronstoolkit.com?subject=Cameron%27s%20Toolkit">Contact</a>
@@ -91,7 +94,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     return mq.matches?"dark":"light";
   }
   function sync(t){
-    btn.textContent=t==="dark"?"Day mode":"Night mode";
+    btn.textContent=t==="dark"?"Day Mode":"Night Mode";
     btn.setAttribute("aria-pressed",t==="dark"?"true":"false");
   }
   try{
